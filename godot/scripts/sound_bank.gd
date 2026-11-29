@@ -7,6 +7,7 @@ var sfx_volume := 0.7
 var music_volume := 0.5
 var sounds: Dictionary = {}
 var music_player: AudioStreamPlayer
+var engine_player: AudioStreamPlayer
 var players: Array[AudioStreamPlayer] = []
 var next_player := 0
 var rng := RandomNumberGenerator.new()
@@ -21,6 +22,9 @@ func _ready() -> void:
  music_player=AudioStreamPlayer.new()
  music_player.bus="Master"
  add_child(music_player)
+ engine_player=AudioStreamPlayer.new()
+ engine_player.bus="Master"
+ add_child(engine_player)
  _build_bank()
 
 func _make_wave(f1: float,f2: float,duration: float,kind: String,volume: float,loop: bool=false) -> AudioStreamWAV:
@@ -75,6 +79,7 @@ func _build_bank() -> void:
   var spec:Array=bank[key]
   sounds[key]=_make_wave(spec[0],spec[1],spec[2],spec[3],spec[4])
  sounds["ambient"]=_compose_music()
+ sounds["engine"]=_compose_engine_loop()
 
 func _compose_music() -> AudioStreamWAV:
  var notes:Array[float]=[196.0,246.94,293.66,246.94,220.0,261.63,329.63,261.63]
@@ -101,6 +106,31 @@ func _compose_music() -> AudioStreamWAV:
  stream.loop_end=count
  return stream
 
+func _compose_engine_loop() -> AudioStreamWAV:
+ # A quiet, seamless four-stroke-style drone layered under the soundtrack.
+ # The fundamental and its slow modulation complete whole cycles at the loop boundary.
+ const LOOP_SECONDS := 1.5
+ var count:=int(SAMPLE_RATE*LOOP_SECONDS)
+ var bytes:=PackedByteArray()
+ bytes.resize(count*2)
+ for i in range(count):
+  var t:=float(i)/float(SAMPLE_RATE)
+  var slow_cycle:=sin(TAU*2.0*t)
+  var phase:=TAU*62.0*t+0.22*slow_cycle
+  var tone:=sin(phase)*0.52+sin(phase*2.0+0.12)*0.25+sin(phase*3.0+0.27)*0.10+sin(phase*5.0+0.4)*0.025
+  var pulse:=0.90+0.10*(0.5+0.5*slow_cycle)
+  var sample:=clampi(int(tone*pulse*0.34*32767.0),-32767,32767)
+  bytes.encode_s16(i*2,sample)
+ var stream:=AudioStreamWAV.new()
+ stream.format=AudioStreamWAV.FORMAT_16_BITS
+ stream.mix_rate=SAMPLE_RATE
+ stream.stereo=false
+ stream.data=bytes
+ stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+ stream.loop_begin=0
+ stream.loop_end=count
+ return stream
+
 func play_sfx(key: String) -> void:
  if muted or not sounds.has(key) or players.is_empty():return
  var player:=players[next_player]
@@ -112,14 +142,21 @@ func play_sfx(key: String) -> void:
 
 func start_music() -> void:
  if muted or music_player==null:return
- if music_player.playing:return
- music_player.stream=sounds.get("ambient")
- music_player.volume_db=linear_to_db(maxf(0.001,clampf(music_volume,0.0,1.0)))
- music_player.play()
+ if not music_player.playing:
+  music_player.stream=sounds.get("ambient")
+  music_player.volume_db=linear_to_db(maxf(0.001,clampf(music_volume,0.0,1.0)))
+  music_player.play()
+ if engine_player!=null and not engine_player.playing:
+  engine_player.stream=sounds.get("engine")
+  engine_player.volume_db=linear_to_db(maxf(0.001,clampf(sfx_volume*0.22,0.0,1.0)))
+  engine_player.play()
 
 func stop_music() -> void:
  if music_player!=null:music_player.stop()
+ if engine_player!=null:engine_player.stop()
 
 func set_muted(value: bool) -> void:
  muted=value
+ if engine_player!=null:
+  engine_player.volume_db=linear_to_db(maxf(0.001,clampf(sfx_volume*0.22,0.0,1.0)))
  if muted:stop_music()
