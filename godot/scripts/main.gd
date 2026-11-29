@@ -916,6 +916,10 @@ func _unhandled_input(event: InputEvent) -> void:
   return
  if OS.has_feature("android"):
   if event is InputEventScreenTouch:
+   # GUI Buttons receive the emulated mouse event. Do not also treat touches
+   # on the pause/dash controls as gameplay movement.
+   if event.pressed and _is_game_ui_touch(event.position):
+    return
    if event.pressed:
     _game_touch_down(event.position,event.index,event.double_tap)
    else:
@@ -932,6 +936,15 @@ func _unhandled_input(event: InputEvent) -> void:
   elif event is InputEventMouseMotion and mouse_drag:
    drag_delta+=event.position-last_drag
    last_drag=event.position
+
+func _is_game_ui_touch(pos: Vector2) -> bool:
+ if not is_instance_valid(ui_root):
+  return false
+ for node in ui_root.find_children("*","Button",true,false):
+  var button:=node as Button
+  if button!=null and button.visible and not button.disabled and button.get_global_rect().has_point(pos):
+   return true
+ return false
 
 func _game_touch_down(pos: Vector2,id: int,double_tap: bool=false) -> void:
  if id!=-2 and double_tap:
@@ -986,7 +999,7 @@ func _setup_ui() -> void:
  ui_root=Control.new()
  ui_root.name="MobileUI"
  ui_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- ui_root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ ui_root.mouse_filter=Control.MOUSE_FILTER_PASS
  ui_layer.add_child(ui_root)
  ui_theme=Theme.new()
  ui_theme.default_font=ThemeDB.fallback_font
