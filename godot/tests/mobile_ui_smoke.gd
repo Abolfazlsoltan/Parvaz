@@ -18,6 +18,13 @@ func _run() -> void:
  assert(game.state=="menu","Game should start at main menu.")
  assert(game.ui_root is Control,"Native UI root was not created.")
  assert(_count_buttons(game.ui_root)>=5,"Main menu is missing native buttons.")
+ assert(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch")==true,"Android touch-to-mouse emulation must be enabled for native GUI Buttons.")
+ assert(game.ui_root.mouse_filter==Control.MOUSE_FILTER_PASS,"The full-screen UI root must pass input to its child controls.")
+ var menu_buttons:=game.ui_root.find_children("*","Button",true,false)
+ assert(not menu_buttons.is_empty(),"Menu buttons could not be located for touch hit-testing.")
+ var first_menu_button:=menu_buttons[0] as Button
+ assert(game._is_game_ui_touch(first_menu_button.get_global_rect().get_center()),"A touch inside a visible menu button must be classified as UI input.")
+ assert(not game._is_game_ui_touch(Vector2(-100,-100)),"A touch outside UI buttons must remain available to gameplay input.")
  game._ui_open_settings()
  await process_frame
  assert(game.state=="settings","Settings screen did not open.")
