@@ -49,6 +49,18 @@ func _run() -> void:
  game._ui_toggle_pause()
  await process_frame
  assert(game.paused,"Pause did not open.")
+ game.paused=false
+ game.subwave=game.total_subwaves
+ game.wave_spawned=true
+ game.enemies.clear()
+ game._update_stage_director(0.1)
+ assert(game.state=="stage_clear","Clearing the final sub-wave did not complete the mission.")
+ assert(game.max_unlocked_stage==2,"Completing mission 1 did not unlock mission 2.")
+ assert(int(game.stage_stars.get("1",0))>=1,"Mission clear did not award stars.")
+ game._ui_next_stage()
+ await process_frame
+ assert(game.state=="play" and game.stage==2,"Next Mission did not start mission 2.")
+ print("PASS: mission clear unlocks the next stage and Next Mission starts it.")
  game.queue_free()
  await process_frame
  quit(0)
