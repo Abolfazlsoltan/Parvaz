@@ -1,6 +1,6 @@
 extends Node2D
-# Parvaz 1.2 — mobile-first campaign update.
-# Ported from NeonSurvivor_V3.5_Performance_UI.py. Keep gameplay data in sync with source.
+# Parvaz 1.4 — portrait air-combat campaign.
+# Same aircraft fantasy and stage structure, with a fuller campaign, working touch UI, and lighter mobile rendering.
 
 const BG := Color("#080B18")
 const GRID := Color("#141A32")
@@ -10,9 +10,23 @@ const GOLD := Color("#FFD166")
 const PURPLE := Color("#B36BFF")
 const GREEN := Color("#65F59A")
 const SAVE_PATH := "user://neon_v3_save.json"
-const CAMPAIGN_STAGE_COUNT := 8
+const CAMPAIGN_STAGE_COUNT := 12
 const STAGE_TILE_COUNT := 12
 const SOUND_BANK_SCRIPT = preload("res://scripts/sound_bank.gd")
+const MISSION_NAMES := [
+ ["برخاست","FIRST LIFT"],
+ ["کمین ابرها","CLOUD AMBUSH"],
+ ["گذر تنگه","CANYON RUN"],
+ ["طوفان شب","NIGHT SQUALL"],
+ ["خط آتش","FIRE LINE"],
+ ["شکارچی طلایی","GOLD HUNTER"],
+ ["سپر شکسته","BROKEN SHIELD"],
+ ["فرماندهٔ آسمان","SKY COMMAND"],
+ ["ابر سرخ","RED OVERCAST"],
+ ["تیغ سپیده","DAWN BLADE"],
+ ["قلب طوفان","STORM HEART"],
+ ["آخرین پرواز","FINAL FLIGHT"]
+]
 
 const SHIPS := [
  {"id":"viper","name":"VIPER MK-I","role":"Balanced Twin-Cannon","stage":1,"cost":0,"primary":Color8(100,240,255),"secondary":Color8(35,95,145),"bullet":Color8(140,250,255),"size":25,"hp":4,"rate":0.11,"speed":1020.0,"damage":1.0,"dash":0.95,"pattern":"twin","ability":"Fast Twin Plasma"},
@@ -116,7 +130,7 @@ var perfect_stages := 0
 var muted := false
 var sfx_volume := 0.7
 var music_volume := 0.5
-var target_fps := 45
+var target_fps := 60
 var tutorial_done := false
 var tutorial_active := false
 var achievements: Array[String] = []
@@ -146,15 +160,25 @@ var flash_time := 0.0
 var screen_shake := 0.0
 var screen_shake_offset := Vector2.ZERO
 var uid := 0
+var safe_top := 0.0
+var safe_bottom := 0.0
+var steer_sensitivity := 1.0
+var steer_smoothed := Vector2.ZERO
+var stage_theme := 0
+var ground_scroll := 0.0
+var total_powerups := 0
 
 func _ready() -> void:
  rng.randomize()
  sound_bank=SOUND_BANK_SCRIPT.new()
  add_child(sound_bank)
  viewport_size = get_viewport_rect().size
+ if viewport_size.x < 2.0 or viewport_size.y < 2.0:
+  viewport_size = Vector2(540, 960)
+ _update_safe_insets()
  _load_save()
  _setup_ui()
- Engine.max_fps=target_fps
+ Engine.max_fps = target_fps
  _sync_audio()
  _create_stars()
  _build_background_gradient()
@@ -169,11 +193,14 @@ func _notification(what: int) -> void:
   _save()
 
 func _resize() -> void:
+ var next_size := get_viewport_rect().size
+ if next_size.x < 2.0 or next_size.y < 2.0:
+  return
  var old_size := viewport_size
- viewport_size = get_viewport_rect().size
- if old_size.x > 0.0 and old_size.y > 0.0:
+ viewport_size = next_size
+ _update_safe_insets()
+ if old_size.x > 2.0 and old_size.y > 2.0:
   var scale_factor := viewport_size / old_size
-  # Preserve the space scene when Android changes between portrait and landscape.
   for star in stars:
    star.pos *= scale_factor
   for layer in nebula_layers:
@@ -183,10 +210,44 @@ func _resize() -> void:
   player *= scale_factor
   previous_player = player
   drag_delta *= scale_factor
-  var margin := float(_ship().size + 6)
-  player.x = clampf(player.x, margin, viewport_size.x - margin)
-  player.y = clampf(player.y, margin + 40.0, viewport_size.y - margin)
+  steer_smoothed *= scale_factor
+ else:
+  _create_stars()
+ var margin := float(_ship().size + 6)
+ player.x = clampf(player.x, margin, viewport_size.x - margin)
+ player.y = clampf(player.y, margin + 40.0, viewport_size.y - margin)
+ _refresh_ui(true)
  queue_redraw()
+
+func _update_safe_insets() -> void:
+ safe_top = 0.0
+ safe_bottom = 0.0
+ var window := Vector2(DisplayServer.window_get_size())
+ if window.x < 2.0 or window.y < 2.0:
+  return
+ var safe := DisplayServer.get_display_safe_area()
+ var vp := get_viewport_rect().size
+ if vp.y < 2.0:
+  vp = viewport_size
+ var scale_y := vp.y / window.y
+ safe_top = maxf(0.0, float(safe.position.y) * scale_y)
+ safe_bottom = maxf(0.0, float(window.y - (safe.position.y + safe.size.y)) * scale_y)
+
+func _theme_color() -> Color:
+ match stage_theme:
+  1:
+   return Color("#C4784A")
+  2:
+   return Color("#8FB4D6")
+  3:
+   return Color("#16384A")
+  _:
+   return Color("#1A7A96")
+
+func _mission_name(number: int) -> String:
+ var index := clampi(number, 1, MISSION_NAMES.size()) - 1
+ var pair: Array = MISSION_NAMES[index]
+ return str(pair[0]) if language == "fa" else str(pair[1])
 
 func _build_background_gradient() -> void:
  var gradient:=Gradient.new()
@@ -203,14 +264,14 @@ func _create_stars() -> void:
  stars.clear()
  nebula_layers.clear()
  background_structures.clear()
- for i in range(55):
-  var star_size:=rng.randf_range(0.35,1.0)
-  stars.append({"pos":Vector2(rng.randf_range(0,viewport_size.x),rng.randf_range(0,viewport_size.y)),"speed":star_size,"size":star_size})
- var nebula_colors:Array[Color]=[Color("#122044"),Color("#24143A"),Color("#0E2C40")]
- for i in range(3):
-  nebula_layers.append({"pos":Vector2(rng.randf_range(0,viewport_size.x),rng.randf_range(0,viewport_size.y)),"radius":rng.randf_range(60.0,130.0),"color":nebula_colors[i],"speed":rng.randf_range(8.0,16.0)})
- for i in range(2):
-  background_structures.append({"pos":Vector2(rng.randf_range(40,viewport_size.x-40),rng.randf_range(40,viewport_size.y-40)),"size":rng.randf_range(40.0,85.0)})
+ for i in range(72):
+  var star_size := rng.randf_range(0.45, 1.35)
+  stars.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "speed":star_size, "size":star_size})
+ var nebula_colors: Array[Color] = [Color("#12304E"), Color("#1A3048"), Color("#102838"), Color("#243044")]
+ for i in range(4):
+  nebula_layers.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "radius":rng.randf_range(80.0, 170.0), "color":nebula_colors[i], "speed":rng.randf_range(10.0, 22.0)})
+ for i in range(4):
+  background_structures.append({"pos":Vector2(rng.randf_range(30, maxf(60.0, viewport_size.x - 30)), rng.randf_range(30, maxf(80.0, viewport_size.y - 30))), "size":rng.randf_range(46.0, 110.0)})
 
 func _ship() -> Dictionary:
  for ship in SHIPS:
@@ -240,8 +301,15 @@ func _load_save() -> void:
  max_unlocked_stage = clampi(int(data.get("max_unlocked_stage",mini(best_stage,CAMPAIGN_STAGE_COUNT))),1,CAMPAIGN_STAGE_COUNT)
  selected_stage = clampi(int(data.get("selected_stage",1)),1,max_unlocked_stage)
  campaign_complete = data.get("campaign_complete",false) == true
+ var saved_campaign_version := int(data.get("campaign_version",1))
+ if saved_campaign_version < 2 and campaign_complete:
+  max_unlocked_stage = clampi(maxi(max_unlocked_stage,9),1,CAMPAIGN_STAGE_COUNT)
+  campaign_complete = false
  credits = maxi(0,int(data.get("credits",0)))
- target_fps = 60 if int(data.get("target_fps",45)) >= 60 else 45
+ target_fps = 60 if int(data.get("target_fps",60)) >= 60 else 45
+ steer_sensitivity = clampf(float(data.get("steer_sensitivity",1.0)),0.7,1.35)
+ total_powerups = maxi(0,int(data.get("total_powerups",0)))
+ perfect_stages = maxi(0,int(data.get("perfect_stages",0)))
  var saved_ships: Variant = data.get("unlocked_ships",["viper"])
  if saved_ships is Array:
   for ship_id in saved_ships:
@@ -269,7 +337,7 @@ func _load_save() -> void:
 
 func _save() -> void:
  _sync_audio()
- var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"target_fps":target_fps,"credits":credits,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"bosses_defeated":bosses_defeated}
+ var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated}
  # Atomic-style temp save, mirroring the Python game's write-then-replace persistence.
  var temp_path:=SAVE_PATH+".tmp"
  var file:=FileAccess.open(temp_path,FileAccess.WRITE)
@@ -354,6 +422,7 @@ func _start_run(requested_stage: int = -1) -> void:
 
 func _start_stage(number: int) -> void:
  stage = number
+ stage_theme = (number - 1) % 4
  subwave = 1
  total_subwaves = 4 if number % 3 == 0 or number >= 4 else 3
  wave_spawned = false
@@ -377,7 +446,7 @@ func _spawn_subwave() -> void:
  var w: float = viewport_size.x
  var h: float = viewport_size.y
  if subwave == 1:
-  var count := mini(9,5+floori(float(stage)/2.0))
+  var count := mini(10,5+floori(float(stage)/2.0)+(1 if stage>=9 else 0))
   for i in range(count):
    var offset := i-floori(float(count)/2.0)
    var x := w*0.5+offset*minf(75.0,w*0.085)
@@ -441,7 +510,7 @@ func _update_stage_director(dt: float) -> void:
    _save()
 
 func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anchor: Vector2=Vector2.ZERO,dir_x: int=1,base_y: float=150.0,phase: float=0.0,hp_multiplier: float=1.0,shoot_cd: float=2.0) -> void:
- if enemies.size() >= 18:
+ if enemies.size() >= 22:
   return
  var spec: Dictionary = ENEMY_TYPES[kind]
  var max_hp := maxi(1,roundi(spec.hp*hp_multiplier))
@@ -467,14 +536,14 @@ func _shockwave(pos: Vector2,color: Color,max_radius: float=95.0) -> void:
  shockwaves.append({"pos":pos,"radius":10.0,"max_radius":max_radius,"color":color,"time":0.36,"max":0.36})
 
 func _burst(pos: Vector2,color: Color,count: int=18,speed: float=300.0,life: float=0.6,size: float=3.2) -> void:
- count = mini(count,6)
- size*=0.85
+ count = mini(count,14)
+ size *= 0.9
  for i in range(count):
   var angle := rng.randf_range(0.0,TAU)
   var spd := rng.randf_range(0.25,1.0)*speed
   particles.append({"pos":pos,"vel":Vector2(cos(angle),sin(angle))*spd,"life":rng.randf_range(0.3,0.9)*life,"max":life,"color":color,"size":rng.randf_range(1.4,size)})
- if particles.size() > 80:
-  particles = particles.slice(particles.size()-80)
+ if particles.size() > 120:
+  particles = particles.slice(particles.size()-120)
 
 func _trigger_dash() -> void:
  if dash_cooldown>0.0 or dash_time>0.0:
@@ -591,7 +660,7 @@ func _fire_weapons() -> void:
  fire_cooldown = cfg.rate*(0.76 if overdrive_time>0 else 1.0)
 
 func _enemy_shoot(enemy: Dictionary,angle: float,speed: float,radius: float,life: float) -> void:
- if enemy_bullets.size() < 28:
+ if enemy_bullets.size() < 40:
   enemy_bullets.append({"pos":enemy.pos,"vel":Vector2(cos(angle),sin(angle))*speed,"life":life,"radius":radius})
 
 func _process(delta: float) -> void:
@@ -600,8 +669,11 @@ func _process(delta: float) -> void:
   dash_ui_button.text=_loc("شتاب\nآماده" if dash_cooldown<=0.01 else "شارژ\n%s" % _fa_decimal(dash_cooldown),"DASH\nREADY" if dash_cooldown<=0.01 else "RECHARGE\n%.1fs" % dash_cooldown)
  var dt := minf(delta,0.033)
  touch_ripple_time=maxf(0.0,touch_ripple_time-dt)
+ ground_scroll += 42.0 * dt
  for star in stars:
-  star.pos.y = fposmod(star.pos.y+22.0*star.speed*dt,viewport_size.y)
+  star.pos.y = fposmod(star.pos.y+28.0*star.speed*dt,viewport_size.y)
+ for layer in nebula_layers:
+  layer.pos.y = fposmod(layer.pos.y+layer.speed*dt, viewport_size.y+layer.radius)
  if state=="stage_clear":
   victory_fly_time += dt
   if victory_fly_time < 0.95:
@@ -626,10 +698,12 @@ func _process(delta: float) -> void:
  world_time+=effective_dt
  _update_stage_director(effective_dt)
  previous_player=player
- var movement:=drag_delta
+ var movement:=drag_delta*steer_sensitivity
  drag_delta=Vector2.ZERO
- if movement.length()>90.0:
-  movement=movement.normalized()*90.0
+ if movement.length()<1.25:
+  movement=Vector2.ZERO
+ elif movement.length()>220.0:
+  movement=movement.normalized()*220.0
  player+=movement
  var keyboard:=Vector2(int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
  if keyboard.length()>0:
@@ -655,7 +729,7 @@ func _process(delta: float) -> void:
   desired_angle=(target.pos-player).angle()
  aim_angle+=wrapf(desired_angle-aim_angle,-PI,PI)*minf(1.0,14.0*dt if target!=null else 8.0*dt)
  if velocity.length()>55.0 or dash_time>0:
-  if trails.size()<18:trails.append({"pos":player,"time":0.14,"max":0.14,"dash":dash_time>0})
+  if trails.size()<28:trails.append({"pos":player,"time":0.18,"max":0.18,"dash":dash_time>0})
  for trail in trails:
   trail.time-=dt
  trails=trails.filter(func(item):return item.time>0)
@@ -801,6 +875,7 @@ func _process(delta: float) -> void:
    _shockwave(player,POWERUPS[kind].color,95)
    _burst(player,POWERUPS[kind].color,28,360,0.6)
    powerups_collected+=1
+   total_powerups+=1
    match kind:
     "shield":shield=true
     "overdrive":overdrive_time=10.0
@@ -832,7 +907,7 @@ func _process(delta: float) -> void:
  enemy_bullets=enemy_bullets.filter(func(item):return item.life>0 and item.pos.x>-70 and item.pos.x<viewport_size.x+70 and item.pos.y>-70 and item.pos.y<viewport_size.y+70)
  enemies=enemies.filter(func(item):return not item.dead)
  particles=particles.filter(func(item):return item.life>0)
- if particles.size()>80:particles=particles.slice(particles.size()-80)
+ if particles.size()>120:particles=particles.slice(particles.size()-120)
  shockwaves=shockwaves.filter(func(item):return item.time>0)
  popups=popups.filter(func(item):return item.time>0)
  powerups=powerups.filter(func(item):return item.time>0 and item.pos.y<viewport_size.y+50)
@@ -884,7 +959,7 @@ func _check_achievements() -> void:
   "speed_demon":dash_count>=50,
   "survivor":total_playtime>=1800.0,
   "killer":total_kills>=500,
-  "collector":powerups_collected>=50,
+  "collector":total_powerups>=50,
   "perfectionist":perfect_stages>=5,
   "marathon":total_runs>=20
  }
@@ -896,8 +971,8 @@ func _check_achievements() -> void:
      if sound_bank!=null:sound_bank.play_sfx("achievement")
      _popup(player,"ACHIEVEMENT: "+entry.name,GOLD)
      credits+=500
+     _save()
      break
- _save()
 
 func _unhandled_input(event: InputEvent) -> void:
  if event is InputEventKey and event.pressed and not event.echo:
@@ -916,13 +991,19 @@ func _unhandled_input(event: InputEvent) -> void:
   return
  if OS.has_feature("android"):
   if event is InputEventScreenTouch:
+   if event.pressed and _is_game_ui_touch(event.position):
+    return
    if event.pressed:
     _game_touch_down(event.position,event.index,event.double_tap)
    else:
     _game_touch_up(event.index)
   elif event is InputEventScreenDrag and event.index==drag_id:
-   drag_delta+=event.position-last_drag
-   last_drag=event.position
+   var drag_event := event as InputEventScreenDrag
+   var drag_step := drag_event.relative
+   if drag_step.length_squared()<=0.0:
+    drag_step=drag_event.position-last_drag
+   drag_delta+=drag_step
+   last_drag=drag_event.position
  else:
   if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
@@ -933,8 +1014,17 @@ func _unhandled_input(event: InputEvent) -> void:
    drag_delta+=event.position-last_drag
    last_drag=event.position
 
+func _is_game_ui_touch(pos: Vector2) -> bool:
+ if not is_instance_valid(ui_root):
+  return false
+ for node in ui_root.find_children("*", "Button", true, false):
+  var button := node as Button
+  if button != null and button.visible and not button.disabled and button.get_global_rect().has_point(pos):
+   return true
+ return false
+
 func _game_touch_down(pos: Vector2,id: int,double_tap: bool=false) -> void:
- if id!=-2 and double_tap:
+ if id!=-2 and (double_tap or (drag_id!=-1 and drag_id!=id)):
   dash_requested=true
   return
  if drag_id!=-1 and drag_id!=id:
@@ -986,7 +1076,7 @@ func _setup_ui() -> void:
  ui_root=Control.new()
  ui_root.name="MobileUI"
  ui_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- ui_root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ ui_root.mouse_filter=Control.MOUSE_FILTER_PASS
  ui_layer.add_child(ui_root)
  ui_theme=Theme.new()
  ui_theme.default_font=ThemeDB.fallback_font
@@ -1150,18 +1240,49 @@ func _ui_back() -> void:
  queue_redraw()
 
 func _build_menu_ui() -> void:
- var content:=_ui_screen("پرواز","نبرد هوایی  •  کمپین مرحله‌ای",false)
- _ui_label(content,_loc("جنگندهٔ فعال: ","ACTIVE FIGHTER: ")+str(_ship().name),18,_ship().primary,true)
- var summary:=_ui_card(content,GOLD)
- _ui_label(summary,_loc("پیشرفت کمپین","CAMPAIGN PROGRESS"),19,GOLD,true)
- _ui_label(summary,_loc("%s از ۸ مرحله باز است" % _fa_number(max_unlocked_stage),"%d of 8 missions unlocked" % max_unlocked_stage),23,Color.WHITE,true)
- _ui_label(summary,_loc("رکورد: %s   اعتبار: %s" % [_fa_number(high_score),_fa_number(credits)],"RECORD: %d   CREDITS: %d" % [high_score,credits]),17,Color("#C5D6EB"),true)
- _ui_button(content,_loc("انتخاب مرحله و شروع","CAMPAIGN / PLAY"),GREEN,78,Callable(self,"_ui_open_stages"))
- _ui_button(content,_loc("آشیانهٔ هواپیماها","AIRCRAFT HANGAR"),GOLD,72,Callable(self,"_ui_open_hangar"))
- _ui_button(content,_loc("تنظیمات","SETTINGS"),CYAN,72,Callable(self,"_ui_open_settings"))
- _ui_button(content,_loc("آموزش و راهنما","FLIGHT SCHOOL"),PURPLE,72,Callable(self,"_ui_open_help"))
- _ui_button(content,_loc("دستاوردها","ACHIEVEMENTS"),Color("#91A2FF"),72,Callable(self,"_ui_open_achievements"))
- _ui_label(content,_loc("برای حرکت، صفحه را بکشید؛ شلیک خودکار است.","DRAG TO STEER • WEAPONS FIRE AUTOMATICALLY"),16,Color("#94A8C8"),true)
+ var margin := MarginContainer.new()
+ margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ margin.add_theme_constant_override("margin_left", 14)
+ margin.add_theme_constant_override("margin_right", 14)
+ margin.add_theme_constant_override("margin_top", int(safe_top) + 8)
+ margin.add_theme_constant_override("margin_bottom", int(maxf(12.0, safe_bottom + 10.0)))
+ ui_root.add_child(margin)
+ var column := VBoxContainer.new()
+ column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+ column.add_theme_constant_override("separation", 10)
+ margin.add_child(column)
+ var spacer := Control.new()
+ spacer.custom_minimum_size = Vector2(0, 168)
+ spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+ spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ column.add_child(spacer)
+ var sheet := PanelContainer.new()
+ sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ sheet.add_theme_stylebox_override("panel", _ui_style(Color("#2E86B5"), Color(0.035, 0.07, 0.13, 0.92), 22))
+ column.add_child(sheet)
+ var inner := MarginContainer.new()
+ inner.add_theme_constant_override("margin_left", 12)
+ inner.add_theme_constant_override("margin_right", 12)
+ inner.add_theme_constant_override("margin_top", 12)
+ inner.add_theme_constant_override("margin_bottom", 12)
+ sheet.add_child(inner)
+ var content := VBoxContainer.new()
+ content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ content.add_theme_constant_override("separation", 10)
+ inner.add_child(content)
+ _ui_label(content, "پرواز", 36, CYAN, true)
+ _ui_label(content, _loc("نبرد هوایی  •  %s مرحله" % _fa_number(CAMPAIGN_STAGE_COUNT), "AIR COMBAT  •  %d MISSIONS" % CAMPAIGN_STAGE_COUNT), 16, Color("#B7C9DE"), true)
+ _ui_label(content, _loc("جنگنده: ", "FIGHTER: ") + str(_ship().name) + "  •  " + _mission_name(selected_stage), 16, _ship().primary, true)
+ _ui_button(content, _loc("ادامهٔ پرواز", "CONTINUE"), GREEN, 74, Callable(self, "_ui_start_stage").bind(selected_stage))
+ _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages"))
+ _ui_button(content, _loc("آشیانهٔ هواپیماها", "AIRCRAFT HANGAR"), GOLD, 66, Callable(self, "_ui_open_hangar"))
+ var row := HBoxContainer.new()
+ row.add_theme_constant_override("separation", 8)
+ content.add_child(row)
+ _ui_button(row, _loc("تنظیمات", "SETTINGS"), Color("#7EB6D6"), 62, Callable(self, "_ui_open_settings"))
+ _ui_button(row, _loc("آموزش", "SCHOOL"), Color("#E2B34A"), 62, Callable(self, "_ui_open_help"))
+ _ui_button(row, _loc("دستاورد", "MEDALS"), Color("#F0C9C9"), 62, Callable(self, "_ui_open_achievements"))
 
 func _ui_open_stages() -> void:
  state="stages"
@@ -1196,7 +1317,7 @@ func _ui_start_stage(number: int) -> void:
 func _build_stages_ui() -> void:
  var content:=_ui_screen(_loc("انتخاب مرحله","MISSION SELECT"),_loc("با تکمیل هر مرحله، مرحلهٔ بعدی باز می‌شود.","COMPLETE A MISSION TO UNLOCK THE NEXT."))
  var progress:=_ui_card(content,GOLD)
- _ui_label(progress,_loc("%s از ۸ مرحله باز شده" % _fa_number(max_unlocked_stage),"%d / 8 MISSIONS UNLOCKED" % max_unlocked_stage),20,GOLD,true)
+ _ui_label(progress,_loc("%s از %s مرحله باز شده" % [_fa_number(max_unlocked_stage),_fa_number(CAMPAIGN_STAGE_COUNT)],"%d / %d MISSIONS UNLOCKED" % [max_unlocked_stage,CAMPAIGN_STAGE_COUNT]),20,GOLD,true)
  var grid:=GridContainer.new()
  grid.columns=2 if viewport_size.y>=viewport_size.x else 4
  grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1207,7 +1328,7 @@ func _build_stages_ui() -> void:
   var number:=i+1
   var available:=number<=CAMPAIGN_STAGE_COUNT and number<=max_unlocked_stage
   var complete:=number<max_unlocked_stage or (number==CAMPAIGN_STAGE_COUNT and campaign_complete)
-  var label:=_loc("مرحلهٔ %s" % _fa_number(number),"MISSION %02d" % number)
+  var label:=_loc("مرحلهٔ %s" % _fa_number(number),"MISSION %02d" % number)+"\n"+_mission_name(number)
   if complete:label+="\n"+_loc("تکمیل‌شده","CLEARED")
   elif available:label+="\n"+_loc("آمادهٔ پرواز","READY")
   elif number<=CAMPAIGN_STAGE_COUNT:label+="\n"+_loc("قفل","LOCKED")
@@ -1216,8 +1337,16 @@ func _build_stages_ui() -> void:
   _ui_button(grid,label,accent,118,Callable(self,"_ui_start_stage").bind(number),not available)
 
 func _ui_select_ship(id: String) -> void:
+ var spec: Variant = _ship_by_id(id)
+ if not spec is Dictionary:
+  return
  if unlocked_ships.has(id):
   _equip_ship(id)
+ elif int(spec.cost) > 0 and credits >= int(spec.cost):
+  credits -= int(spec.cost)
+  unlocked_ships.append(id)
+  _equip_ship(id)
+  _popup(player, _loc("خریداری شد", "AIRCRAFT PURCHASED"), spec.primary)
  _save()
  _refresh_ui(true)
 
@@ -1248,9 +1377,10 @@ func _build_hangar_ui() -> void:
  for ship in SHIPS:
   var unlocked: bool = unlocked_ships.has(str(ship.id))
   var selected: bool = selected_ship==str(ship.id)
-  var status:=_loc("انتخاب شده","EQUIPPED") if selected else (_loc("در دسترس","UNLOCKED") if unlocked else _loc("پس از مرحلهٔ %s" % _fa_number(ship.stage),"UNLOCK AT MISSION %d" % ship.stage))
+  var can_buy := (not unlocked) and int(ship.cost)>0 and credits>=int(ship.cost)
+  var status:=_loc("انتخاب شده","EQUIPPED") if selected else (_loc("در دسترس","UNLOCKED") if unlocked else (_loc("خرید: %s اعتبار" % _fa_number(ship.cost),"BUY  %d CREDITS" % ship.cost) if can_buy else _loc("مرحلهٔ %s یا %s اعتبار" % [_fa_number(ship.stage),_fa_number(ship.cost)],"MISSION %d OR %d CREDITS" % [ship.stage,ship.cost])))
   var caption:=str(ship.name)+"\n"+_loc("زره %s  •  قدرت %s٪" % [_fa_number(ship.hp),_fa_number(int(ship.damage*100))],"ARMOR %d  •  DAMAGE %d%%" % [ship.hp,int(ship.damage*100)])+"\n"+_ship_description(str(ship.id))+"\n"+status
-  _ui_button(grid,caption,ship.primary if unlocked else Color("#65738A"),154,Callable(self,"_ui_select_ship").bind(str(ship.id)),not unlocked)
+  _ui_button(grid,caption,ship.primary if unlocked or can_buy else Color("#65738A"),168,Callable(self,"_ui_select_ship").bind(str(ship.id)),not unlocked and not can_buy)
 
 func _ui_set_language(value: String) -> void:
  language=value if value in ["fa","en"] else "fa"
@@ -1284,13 +1414,16 @@ func _ui_set_fps(value: int) -> void:
  _save()
  _refresh_ui(true)
 
-func _ui_add_slider(parent: Control,title: String,value: float,callback: Callable) -> void:
+func _ui_set_sensitivity(value: float) -> void:
+ steer_sensitivity=clampf(value,0.7,1.35)
+
+func _ui_add_slider(parent: Control,title: String,value: float,callback: Callable,min_value: float=0.0,max_value: float=1.0,step_value: float=0.05) -> void:
  _ui_label(parent,title,18,Color("#DCE8F8"))
  var slider:=HSlider.new()
- slider.min_value=0.0
- slider.max_value=1.0
- slider.step=0.05
- slider.value=value
+ slider.min_value=min_value
+ slider.max_value=max_value
+ slider.step=step_value
+ slider.value=clampf(value,min_value,max_value)
  slider.custom_minimum_size=Vector2(0,48)
  slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  slider.focus_mode=Control.FOCUS_NONE
@@ -1307,7 +1440,7 @@ func _build_settings_ui() -> void:
  language_row.add_theme_constant_override("separation",10)
  language_card.add_child(language_row)
  _ui_button(language_row,"فارسی"+(" ✓" if language=="fa" else ""),CYAN,62,Callable(self,"_ui_set_language").bind("fa"))
- _ui_button(language_row,"English"+(" ✓" if language=="en" else ""),PURPLE,62,Callable(self,"_ui_set_language").bind("en"))
+ _ui_button(language_row,"English"+(" ✓" if language=="en" else ""),Color("#E2B34A"),62,Callable(self,"_ui_set_language").bind("en"))
  var audio_card:=_ui_card(content,GREEN)
  _ui_label(audio_card,_loc("صدا","AUDIO"),20,Color.WHITE)
  _ui_button(audio_card,_loc("صدا: روشن","SOUND: ON") if not muted else _loc("صدا: خاموش","SOUND: OFF"),GREEN if not muted else PINK,64,Callable(self,"_ui_toggle_mute"))
@@ -1315,6 +1448,7 @@ func _build_settings_ui() -> void:
  _ui_add_slider(audio_card,_loc("صدای موسیقی","MUSIC VOLUME"),music_volume,Callable(self,"_ui_set_music"))
  var gameplay:=_ui_card(content,PURPLE)
  _ui_label(gameplay,_loc("گیم‌پلی","GAMEPLAY"),20,Color.WHITE)
+ _ui_add_slider(gameplay,_loc("حساسیت کنترل لمسی","TOUCH STEERING"),steer_sensitivity,Callable(self,"_ui_set_sensitivity"),0.7,1.35,0.05)
  _ui_label(gameplay,_loc("درجهٔ سختی","DIFFICULTY"),18,Color("#C7D9EE"))
  var diff_grid:=GridContainer.new()
  diff_grid.columns=2
@@ -1342,11 +1476,11 @@ func _build_help_ui() -> void:
  var items:Array=[
   [_loc("حرکت","MOVEMENT"),_loc("انگشت خود را روی میدان بازی بکشید تا جنگنده حرکت کند.","DRAG ON THE BATTLEFIELD TO STEER.")],
   [_loc("شلیک","FIRE"),_loc("شلیک خودکار است و جنگنده نزدیک‌ترین دشمن را هدف می‌گیرد.","YOUR AIRCRAFT FIRES AUTOMATICALLY AND TRACKS THE NEAREST TARGET.")],
-  [_loc("شتاب","DASH"),_loc("دکمهٔ گرد شتاب را لمس کنید تا جنگنده سریع حرکت کند.","TAP THE ROUND DASH BUTTON TO BURST FORWARD.")],
+  [_loc("شتاب","DASH"),_loc("دکمهٔ شتاب، دو ضربهٔ سریع، یا انگشت دوم را برای شتاب استفاده کنید.","USE THE DASH BUTTON, A DOUBLE TAP, OR A SECOND FINGER.")],
   [_loc("جایزه‌ها","POWER CORES"),_loc("هسته‌های جایزه، سپر، تعمیر و قابلیت‌های موقت می‌دهند.","COLLECT CORES FOR SHIELDS, REPAIRS AND TEMPORARY POWERS.")],
   [_loc("هدف‌گیری هوشمند","SMART TARGETING"),_loc("برای مدتی شلیک‌ها مسیر خود را به سمت هدف اصلاح می‌کنند.","PROJECTILES HOME TOWARD TARGETS FOR A SHORT TIME.")],
   [_loc("جنگندهٔ کمکی","WINGMAN"),_loc("یک جنگندهٔ کوچک کنار شما پرواز می‌کند و خودکار پشتیبانی می‌کند.","A SMALL SUPPORT FIGHTER JOINS AND ATTACKS AUTOMATICALLY.")],
-  [_loc("کمپین","CAMPAIGN"),_loc("مرحلهٔ فعلی را تمام کنید تا مرحلهٔ بعدی باز شود. پیشرفت ذخیره می‌شود.","COMPLETE A MISSION TO UNLOCK THE NEXT. PROGRESS IS SAVED.")]
+  [_loc("کمپین","CAMPAIGN"),_loc("دوازده مرحله به ترتیب باز می‌شود. اعتبار هم می‌تواند جنگندهٔ قفل‌شده را بخرد.","TWELVE MISSIONS UNLOCK IN ORDER. CREDITS CAN ALSO BUY A LOCKED FIGHTER.")]
  ]
  for item in items:
   var card:=_ui_card(content,Color("#345C83"))
@@ -1392,13 +1526,13 @@ func _build_achievements_ui() -> void:
 func _build_game_controls_ui() -> void:
  var pause_button:=_ui_button(ui_root,"Ⅱ",GOLD,68,Callable(self,"_ui_toggle_pause"))
  pause_button.name="PauseButton"
- pause_button.position=Vector2(viewport_size.x-86.0,116.0)
+ pause_button.position=Vector2(viewport_size.x-86.0,safe_top+118.0)
  pause_button.size=Vector2(68.0,68.0)
  pause_button.custom_minimum_size=Vector2(68.0,68.0)
  pause_button.add_theme_font_size_override("font_size",26)
  dash_ui_button=_ui_button(ui_root,_loc("شتاب\nآماده","DASH\nREADY"),CYAN,112,Callable(self,"_ui_request_dash"))
  dash_ui_button.name="DashButton"
- dash_ui_button.position=Vector2(viewport_size.x-142.0,viewport_size.y-158.0)
+ dash_ui_button.position=Vector2(viewport_size.x-142.0,viewport_size.y-158.0-safe_bottom)
  dash_ui_button.size=Vector2(122.0,122.0)
  dash_ui_button.custom_minimum_size=Vector2(122.0,122.0)
  dash_ui_button.add_theme_font_size_override("font_size",20)
@@ -1508,11 +1642,12 @@ func _draw() -> void:
  draw_rect(Rect2(Vector2.ZERO,size),BG)
  if background_gradient!=null:
   draw_texture_rect(background_gradient,Rect2(Vector2.ZERO,size),false)
+ draw_rect(Rect2(Vector2.ZERO,size),Color(_theme_color(),0.10))
  for layer in nebula_layers:
-  draw_set_transform(layer.pos,0,Vector2(layer.radius,layer.radius*0.35))
-  draw_arc(Vector2.ZERO,1.0,0,TAU,56,Color(layer.color,0.18),2.0)
-  draw_arc(Vector2.ZERO,0.72,0,TAU,48,Color(layer.color,0.10),2.0)
+  draw_set_transform(layer.pos,0,Vector2(layer.radius,layer.radius*0.42))
+  draw_circle(Vector2.ZERO,1.0,Color(layer.color,0.16))
   draw_set_transform(Vector2.ZERO)
+ _draw_horizon(size)
  for structure in background_structures:
   var p:Vector2=structure.pos
   var side:float=structure.size
@@ -1529,14 +1664,56 @@ func _draw() -> void:
  for star in stars:
   var brightness:float=0.33+0.57*star.size
   draw_circle(star.pos,maxf(1.0,star.size*1.5),Color(brightness,brightness,minf(1.0,brightness+0.06),0.78))
+ if state=="menu":
+  _draw_showcase_ship(size)
  if state=="play" or state=="over" or state=="stage_clear":
-  screen_shake_offset=Vector2(rng.randf_range(-screen_shake,screen_shake),rng.randf_range(-screen_shake,screen_shake)) if screen_shake>0.1 else Vector2.ZERO
+  screen_shake_offset=(Vector2(rng.randf_range(-screen_shake,screen_shake),rng.randf_range(-screen_shake,screen_shake))*0.42) if screen_shake>0.1 else Vector2.ZERO
   draw_set_transform(screen_shake_offset,0,Vector2.ONE)
   _draw_game()
   draw_set_transform(Vector2.ZERO)
  if state=="play":_draw_hud(size)
  if flash_time>0.0:draw_rect(Rect2(Vector2.ZERO,size),Color(1,1,1,flash_time*0.4))
 
+
+func _draw_horizon(size: Vector2) -> void:
+ var horizon := size.y * (0.70 if state == "menu" else 0.64)
+ var tint := _theme_color()
+ draw_rect(Rect2(0, horizon, size.x, size.y - horizon), Color(tint.r * 0.25, tint.g * 0.28, tint.b * 0.32, 0.28))
+ var span := fposmod(ground_scroll, 36.0)
+ var y := horizon + 16.0 - fposmod(ground_scroll * 0.35, 26.0)
+ while y < size.y:
+  draw_line(Vector2(0, y), Vector2(size.x, y), Color(tint, 0.08), 1.0)
+  y += 26.0
+ var ridge := PackedVector2Array()
+ ridge.append(Vector2(0, size.y))
+ var base := size.y * 0.82
+ var x := -span
+ while x <= size.x + 36.0:
+  ridge.append(Vector2(x, base + sin(x * 0.018 + float(stage_theme)) * 16.0 + cos(x * 0.006) * 10.0))
+  x += 32.0
+ ridge.append(Vector2(size.x, size.y))
+ draw_colored_polygon(ridge, Color(0.015, 0.03, 0.055, 0.72))
+ if stage_theme == 2 and (state == "play" or state == "menu"):
+  for i in range(14):
+   var rx := fposmod(float(i) * 41.0 + ground_scroll * 1.7, size.x)
+   var ry := fposmod(float(i) * 67.0 + ground_scroll * 4.2, size.y)
+   draw_line(Vector2(rx, ry), Vector2(rx - 5.0, ry + 14.0), Color(0.8, 0.9, 1.0, 0.22), 1.0)
+
+func _draw_showcase_ship(size: Vector2) -> void:
+ var saved_player := player
+ var saved_aim := aim_angle
+ var saved_bank := bank
+ var saved_flash := muzzle_flash_time
+ var t := Time.get_ticks_msec() / 1000.0
+ player = Vector2(size.x * 0.5, safe_top + size.y * 0.20 + sin(t * 1.5) * 8.0)
+ aim_angle = -PI / 2.0
+ bank = sin(t * 1.15) * 0.45
+ muzzle_flash_time = 0.04
+ _draw_player()
+ player = saved_player
+ aim_angle = saved_aim
+ bank = saved_bank
+ muzzle_flash_time = saved_flash
 
 func _stage_tile_rect(index: int,size: Vector2) -> Rect2:
  var portrait := size.y > size.x
@@ -1654,12 +1831,12 @@ func _draw_game() -> void:
   var tail: Vector2 = bullet.pos-bullet.dir*22.0
   draw_line(bullet.pos,tail,bullet.color,3)
   draw_line(bullet.pos,tail,Color(1,1,1,0.9),1)
-  if not OS.has_feature("android"):draw_arc(bullet.pos,10,0,TAU,20,Color(bullet.color,0.22),2)
+  draw_circle(bullet.pos,6.5,Color(bullet.color,0.20))
  for bullet in enemy_bullets:
   draw_circle(bullet.pos,bullet.radius,PINK)
   draw_arc(bullet.pos,bullet.radius,0,TAU,20,Color.WHITE,1)
  for enemy in enemies:
-  if not OS.has_feature("android"):draw_arc(enemy.pos,enemy.r*1.8,0,TAU,24,Color(ENEMY_TYPES[enemy.kind].color,0.12),3)
+  draw_circle(enemy.pos,enemy.r*1.35,Color(ENEMY_TYPES[enemy.kind].color,0.08))
   _draw_enemy(enemy)
  var target: Variant = _nearest_enemy()
  if target!=null:
@@ -1679,7 +1856,7 @@ func _draw_game() -> void:
   draw_circle(particle.pos,particle.size*alpha,Color(particle.color,alpha))
  for popup in popups:_text(popup.text,popup.pos,16,Color(popup.color,popup.time/popup.max))
  if not (invulnerable>0.0 and int(invulnerable*14.0)%2==0):
-  if not OS.has_feature("android"):draw_arc(player,58,0,TAU,32,Color(pcol,0.10),8)
+  draw_circle(player,46.0,Color(pcol,0.08))
   _draw_wingman()
   _draw_player()
 
@@ -1812,7 +1989,7 @@ func _draw_enemy(enemy: Dictionary) -> void:
 func _draw_hud(size: Vector2) -> void:
  var scale_ui:=clampf(minf(size.x/540.0,size.y/960.0),0.82,1.35)
  var left:=18.0*scale_ui
- var top:=24.0*scale_ui
+ var top:=safe_top+18.0*scale_ui
  draw_rect(Rect2(8.0*scale_ui,10.0*scale_ui,size.x*0.47,106.0*scale_ui),Color(0.01,0.025,0.06,0.76))
  _text(_loc("امتیاز: %s" % _fa_number(score),"SCORE: %d" % score),Vector2(left,top+20.0*scale_ui),23,_ship().primary,false)
  _text(_loc("اعتبار: %s" % _fa_number(credits),"CREDITS: %d" % credits),Vector2(left,top+52.0*scale_ui),18,GOLD,false)
@@ -1841,7 +2018,7 @@ func _draw_hud(size: Vector2) -> void:
  if wingman_time>0.0:status.append(_loc("جنگندهٔ کمکی: %s" % _fa_decimal(wingman_time),"WINGMAN %.1fs" % wingman_time))
  for i in range(status.size()):
   _text(status[i],Vector2(left,status_y+i*25.0*scale_ui),16,GREEN if i%2==0 else CYAN,false)
- _text(_loc("زنجیره ×%s" % _fa_number(combo),"COMBO x%d" % combo),Vector2(size.x*0.5,size.y-24.0*scale_ui),19,GOLD)
+ _text(_loc("زنجیره ×%s" % _fa_number(combo),"COMBO x%d" % combo),Vector2(size.x*0.5,size.y-28.0*scale_ui-safe_bottom),19,GOLD)
  if banner_time>0.0:
   _text(banner_title,Vector2(size.x*0.5,size.y*0.30),34,CYAN)
   _text(banner_subtitle,Vector2(size.x*0.5,size.y*0.36),19,GOLD)

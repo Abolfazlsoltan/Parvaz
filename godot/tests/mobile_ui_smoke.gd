@@ -41,6 +41,14 @@ func _run() -> void:
  await process_frame
  assert(_count_buttons(game.ui_root)>=1,"Flight School back button was not created.")
  print("PASS: menu, settings, bilingual layout, mission select, hangar and help screens.")
+ game._ui_start_stage(1)
+ await process_frame
+ assert(game.state=="play","Mission failed to start.")
+ assert(game.stage==1,"First mission did not load.")
+ assert(game.CAMPAIGN_STAGE_COUNT==12,"Campaign should contain twelve missions.")
+ game._ui_toggle_pause()
+ await process_frame
+ assert(game.paused,"Pause did not open.")
  game.queue_free()
  await process_frame
  quit(0)

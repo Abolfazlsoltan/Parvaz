@@ -38,6 +38,8 @@ func _make_wave(f1: float,f2: float,duration: float,kind: String,volume: float,l
    "saw":v=2.0*fposmod(phase/TAU,1.0)-1.0
    "noise":v=rng.randf_range(-1.0,1.0)
    _:v=sin(phase)
+  if kind!="noise":
+   v=v*0.78+sin(phase*2.0)*0.16+sin(phase*0.5)*0.06
   var sample=clampi(int(v*env*volume*32767.0),-32767,32767)
   bytes.encode_s16(i*2,sample)
  var stream:=AudioStreamWAV.new()
@@ -72,21 +74,32 @@ func _build_bank() -> void:
  for key in bank:
   var spec:Array=bank[key]
   sounds[key]=_make_wave(spec[0],spec[1],spec[2],spec[3],spec[4])
- var ambient:=AudioStreamWAV.new()
- var count:=SAMPLE_RATE*2
+ sounds["ambient"]=_compose_music()
+
+func _compose_music() -> AudioStreamWAV:
+ var notes:Array[float]=[196.0,246.94,293.66,246.94,220.0,261.63,329.63,261.63]
+ var beat:=int(SAMPLE_RATE*0.42)
+ var count:=beat*notes.size()
  var bytes:=PackedByteArray()
  bytes.resize(count*2)
  for i in range(count):
-  var v:=0.55*sin(i*TAU*55.0/SAMPLE_RATE)+0.35*sin(i*TAU*110.0/SAMPLE_RATE)+0.15*sin(i*TAU*165.0/SAMPLE_RATE)
-  bytes.encode_s16(i*2,clampi(int(v*0.065*32767.0),-32767,32767))
- ambient.format=AudioStreamWAV.FORMAT_16_BITS
- ambient.mix_rate=SAMPLE_RATE
- ambient.stereo=false
- ambient.data=bytes
- ambient.loop_mode=AudioStreamWAV.LOOP_FORWARD
- ambient.loop_begin=0
- ambient.loop_end=count
- sounds["ambient"]=ambient
+  var note:float=notes[mini(notes.size()-1,int(i/float(beat)))]
+  var local:=i%beat
+  var env:=0.55
+  if local<int(beat*0.08):env=float(local)/float(maxi(1,int(beat*0.08)))
+  elif local>int(beat*0.72):env=float(beat-local)/float(maxi(1,beat-int(beat*0.72)))
+  var t:=float(i)/float(SAMPLE_RATE)
+  var v:=sin(t*note*TAU)*0.62+sin(t*note*2.0*TAU)*0.18+sin(t*55.0*TAU)*0.12
+  bytes.encode_s16(i*2,clampi(int(v*env*0.09*32767.0),-32767,32767))
+ var stream:=AudioStreamWAV.new()
+ stream.format=AudioStreamWAV.FORMAT_16_BITS
+ stream.mix_rate=SAMPLE_RATE
+ stream.stereo=false
+ stream.data=bytes
+ stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+ stream.loop_begin=0
+ stream.loop_end=count
+ return stream
 
 func play_sfx(key: String) -> void:
  if muted or not sounds.has(key) or players.is_empty():return
@@ -94,14 +107,14 @@ func play_sfx(key: String) -> void:
  next_player=(next_player+1)%players.size()
  player.stop()
  player.stream=sounds[key]
- player.volume_db=linear_to_db(clampf(sfx_volume,0.0,1.0))
+ player.volume_db=linear_to_db(maxf(0.001,clampf(sfx_volume,0.0,1.0)))
  player.play()
 
 func start_music() -> void:
  if muted or music_player==null:return
  if music_player.playing:return
  music_player.stream=sounds.get("ambient")
- music_player.volume_db=linear_to_db(clampf(music_volume,0.0,1.0))
+ music_player.volume_db=linear_to_db(maxf(0.001,clampf(music_volume,0.0,1.0)))
  music_player.play()
 
 func stop_music() -> void:
