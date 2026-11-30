@@ -633,7 +633,7 @@ func _boss_attack(enemy: Dictionary,dt: float) -> void:
  enemy.boss_attack_cd -= dt
  if enemy.boss_attack_cd > 0.0:
   return
- var aim_direction := (player-enemy.pos).normalized()
+ var aim_direction: Vector2 = (player-enemy.pos).normalized()
  var phase_number: int = enemy.boss_phase
  if phase_number == 1:
   for offset in [-0.15,0.0,0.15]:
@@ -660,7 +660,7 @@ func _boss_heavy_attack(enemy: Dictionary) -> void:
   return
  for i in range(16):
   _enemy_shoot(enemy,float(i)*TAU/16.0,260.0,6.5,4.0)
- var aim_direction := (player-enemy.pos).normalized()
+ var aim_direction: Vector2 = (player-enemy.pos).normalized()
  for offset in [-0.3,0.0,0.3]:
   _enemy_shoot(enemy,aim_direction.angle()+offset,390.0,6.0,3.0)
  screen_shake = maxf(screen_shake,9.0)
@@ -744,7 +744,7 @@ func _draw_boss_hp_bar() -> void:
   bar_color = Color8(190,95,255) if boss.boss_invuln <= 0.0 else Color.WHITE
  draw_rect(Rect2(bar_x,bar_y,bar_width*fraction,bar_height),bar_color)
  for marker in [0.33,0.66]:
-  var marker_x := bar_x+bar_width*marker
+  var marker_x: float = bar_x+bar_width*marker
   draw_line(Vector2(marker_x,bar_y-4.0),Vector2(marker_x,bar_y+bar_height+4.0),Color.WHITE,2.0)
  var font: Font = ThemeDB.fallback_font
  var phase_label := _loc("فرمانده • فاز %s/۳" % _fa_number(boss.boss_phase),"DREADNOUGHT • PHASE %d/3" % boss.boss_phase)
