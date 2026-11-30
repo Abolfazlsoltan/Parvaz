@@ -1202,6 +1202,8 @@ func _unhandled_input(event: InputEvent) -> void:
   if event.keycode==KEY_ESCAPE or event.keycode==KEY_BACK:
    if state=="play":
     paused=not paused
+   elif state=="upgrades":
+    state=upgrades_return_state
    elif state!="menu":
     state="menu"
     paused=false
