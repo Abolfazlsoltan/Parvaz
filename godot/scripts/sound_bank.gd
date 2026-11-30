@@ -108,6 +108,7 @@ func play_sfx(key: String) -> void:
  player.stop()
  player.stream=sounds[key]
  player.volume_db=linear_to_db(maxf(0.001,clampf(sfx_volume,0.0,1.0)))
+ player.pitch_scale=rng.randf_range(0.92,1.08)
  player.play()
 
 func start_music() -> void:
