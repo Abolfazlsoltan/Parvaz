@@ -2084,9 +2084,9 @@ func _format_delta(current: int, previous: int) -> String:
   return ""
  var diff := current - previous
  if diff > 0:
-  return "  ▲%s" % _fa_number(diff)
+  return "  ▲%s" % _loc(_fa_number(diff),str(diff))
  if diff < 0:
-  return "  ▼%s" % _fa_number(-diff)
+  return "  ▼%s" % _loc(_fa_number(-diff),str(-diff))
  return "  ="
 
 
