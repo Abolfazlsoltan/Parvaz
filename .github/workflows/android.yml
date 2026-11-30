@@ -145,7 +145,7 @@ jobs:
           fi
           echo "Main scene started successfully for 12 frames."
 
-      - name: Run native UI and localization smoke tests
+      - name: Run main scene smoke test
         shell: bash
         run: |
           set -euo pipefail
