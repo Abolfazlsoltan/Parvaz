@@ -515,7 +515,10 @@ func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anch
  var spec: Dictionary = ENEMY_TYPES[kind]
  var max_hp := maxi(1,roundi(spec.hp*hp_multiplier))
  uid += 1
- enemies.append({"uid":uid,"kind":kind,"pos":pos,"vel":Vector2.ZERO,"hp":max_hp,"max_hp":max_hp,"r":spec.r,"speed":spec.speed*DIFFICULTIES[difficulty].speed,"score":spec.score,"mode":mode,"anchor":anchor if anchor != Vector2.ZERO else pos,"dir_x":dir_x,"base_y":base_y,"phase":phase,"rot":0.0,"aim":PI/2,"shoot_cd":shoot_cd,"flash":0.0,"dead":false})
+ var enemy: Dictionary = {"uid":uid,"kind":kind,"pos":pos,"vel":Vector2.ZERO,"hp":max_hp,"max_hp":max_hp,"r":spec.r,"speed":spec.speed*DIFFICULTIES[difficulty].speed,"score":spec.score,"mode":mode,"anchor":anchor if anchor != Vector2.ZERO else pos,"dir_x":dir_x,"base_y":base_y,"phase":phase,"rot":0.0,"aim":PI/2,"shoot_cd":shoot_cd,"flash":0.0,"dead":false}
+ if kind == "boss":
+  enemy.merge({"boss_phase":1,"boss_invuln":0.0,"boss_telegraph":0.0,"boss_attack_cd":2.2,"boss_attack_index":0,"boss_dying":false,"boss_death_timer":0.0,"boss_next_explosion":0.0},true)
+ enemies.append(enemy)
 
 func _spawn_powerup(pos: Vector2,kind: String="") -> void:
  if kind.is_empty():
@@ -604,6 +607,151 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
   for offset in [Vector2(-50,0),Vector2.ZERO,Vector2(50,0)]:
    _spawn_powerup(enemy.pos+offset)
  _check_achievements()
+
+
+func _boss_update(enemy: Dictionary,dt: float) -> void:
+ if enemy.boss_dying:
+  _boss_death_sequence(enemy,dt)
+  return
+ enemy.boss_invuln = maxf(0.0,enemy.boss_invuln-dt)
+ if enemy.boss_telegraph > 0.0:
+  enemy.boss_telegraph = maxf(0.0,enemy.boss_telegraph-dt)
+  if enemy.boss_telegraph <= 0.0:
+   _boss_heavy_attack(enemy)
+ var gy := minf(155.0,viewport_size.y*0.23)
+ if enemy.pos.y < gy:
+  enemy.pos.y = minf(gy,enemy.pos.y+100.0*dt)
+  return
+ var phase_speed := 0.9+float(enemy.boss_phase-1)*0.3
+ var amplitude := viewport_size.x*(0.30-float(enemy.boss_phase-1)*0.06)
+ enemy.pos.x = viewport_size.x*0.5+sin(world_time*phase_speed)*amplitude
+ enemy.pos.y = gy+sin(world_time*1.3)*16.0
+
+func _boss_attack(enemy: Dictionary,dt: float) -> void:
+ if enemy.boss_dying or enemy.boss_invuln > 0.0 or enemy.pos.y < 120.0 or enemy.boss_telegraph > 0.0:
+  return
+ enemy.boss_attack_cd -= dt
+ if enemy.boss_attack_cd > 0.0:
+  return
+ var aim_direction := (player-enemy.pos).normalized()
+ var phase_number: int = enemy.boss_phase
+ if phase_number == 1:
+  for offset in [-0.15,0.0,0.15]:
+   _enemy_shoot(enemy,aim_direction.angle()+offset,320.0,6.0,3.0)
+  enemy.boss_attack_cd = 1.65
+ elif phase_number == 2:
+  for i in range(7):
+   _enemy_shoot(enemy,aim_direction.angle()-0.6+float(i)*0.2,340.0,5.5,3.0)
+  enemy.boss_attack_cd = 1.2
+ else:
+  var base_angle := world_time*2.5
+  for i in range(10):
+   _enemy_shoot(enemy,base_angle+float(i)*TAU/10.0,300.0,5.0,3.5)
+  _enemy_shoot(enemy,aim_direction.angle(),390.0,6.0,2.8)
+  enemy.boss_attack_cd = 0.95
+ enemy.boss_attack_index += 1
+ if enemy.boss_attack_index % 3 == 0:
+  enemy.boss_telegraph = 0.9
+  if sound_bank != null:
+   sound_bank.play_sfx("shoot_heavy")
+
+func _boss_heavy_attack(enemy: Dictionary) -> void:
+ if enemy.boss_dying:
+  return
+ for i in range(16):
+  _enemy_shoot(enemy,float(i)*TAU/16.0,260.0,6.5,4.0)
+ var aim_direction := (player-enemy.pos).normalized()
+ for offset in [-0.3,0.0,0.3]:
+  _enemy_shoot(enemy,aim_direction.angle()+offset,390.0,6.0,3.0)
+ screen_shake = maxf(screen_shake,9.0)
+ _shockwave(enemy.pos,Color8(255,85,120),200.0)
+ if sound_bank != null:
+  sound_bank.play_sfx("big_explode")
+
+func _boss_check_phase(enemy: Dictionary) -> void:
+ if enemy.boss_dying or enemy.boss_invuln > 0.0:
+  return
+ var hp_fraction := float(enemy.hp)/float(maxi(1,enemy.max_hp))
+ var next_phase := 1
+ if hp_fraction < 0.33:
+  next_phase = 3
+ elif hp_fraction < 0.66:
+  next_phase = 2
+ if next_phase <= enemy.boss_phase:
+  return
+ enemy.boss_phase = next_phase
+ enemy.boss_invuln = 1.5
+ enemy.boss_telegraph = 0.0
+ enemy.boss_attack_cd = 2.0
+ for i in range(14):
+  var offset := Vector2(rng.randf_range(-enemy.r,enemy.r),rng.randf_range(-enemy.r,enemy.r))
+  _burst(enemy.pos+offset,Color8(255,100,130),10,380.0,0.65,3.8)
+ _shockwave(enemy.pos,Color8(255,85,120),210.0)
+ screen_shake = maxf(screen_shake,18.0)
+ _spawn_powerup(enemy.pos,"repair" if hp < max_hp else "shield")
+ _popup(enemy.pos,_loc("فاز جدید: %s" % _fa_number(next_phase),"PHASE %d" % next_phase),GOLD)
+ if sound_bank != null:
+  sound_bank.play_sfx("big_explode")
+
+func _boss_start_death(enemy: Dictionary) -> void:
+ if enemy.boss_dying or enemy.dead:
+  return
+ enemy.boss_dying = true
+ enemy.boss_death_timer = 2.5
+ enemy.boss_next_explosion = 0.0
+ enemy.hp = 0.0
+ enemy.boss_telegraph = 0.0
+ enemy.boss_invuln = 99.0
+ combo = mini(12,combo+3)
+ combo_time = 3.0
+ enemy_bullets.clear()
+ _shockwave(enemy.pos,Color8(255,85,120),150.0)
+
+func _boss_death_sequence(enemy: Dictionary,dt: float) -> void:
+ enemy.boss_death_timer -= dt
+ enemy.boss_next_explosion -= dt
+ enemy.rot += dt*5.0
+ if enemy.boss_next_explosion <= 0.0:
+  enemy.boss_next_explosion = 0.11
+  var offset := Vector2(rng.randf_range(-enemy.r,enemy.r),rng.randf_range(-enemy.r,enemy.r))
+  _burst(enemy.pos+offset,Color8(255,85,120),14,420.0,0.7,4.2)
+  _shockwave(enemy.pos+offset,Color8(255,200,100),90.0)
+  screen_shake = maxf(screen_shake,10.0)
+ if enemy.boss_death_timer <= 0.0:
+  enemy.boss_dying = false
+  _kill_enemy(enemy,false)
+
+func _draw_boss_hp_bar() -> void:
+ var boss: Dictionary = {}
+ for candidate in enemies:
+  if candidate.kind == "boss" and not candidate.dead:
+   boss = candidate
+   break
+ if boss.is_empty():
+  return
+ var bar_width := viewport_size.x*0.76
+ var bar_height := 10.0
+ var bar_x := (viewport_size.x-bar_width)*0.5
+ var bar_y := maxf(safe_top+112.0,90.0)
+ var fraction := clampf(float(boss.hp)/float(maxi(1,boss.max_hp)),0.0,1.0)
+ draw_rect(Rect2(bar_x-3.0,bar_y-3.0,bar_width+6.0,bar_height+6.0),Color(0.0,0.0,0.0,0.78))
+ var bar_color := Color8(255,85,120)
+ if boss.boss_invuln > 0.0:
+  bar_color = Color8(255,255,255)
+ if boss.boss_phase == 2:
+  bar_color = Color8(255,170,75) if boss.boss_invuln <= 0.0 else Color.WHITE
+ elif boss.boss_phase == 3:
+  bar_color = Color8(190,95,255) if boss.boss_invuln <= 0.0 else Color.WHITE
+ draw_rect(Rect2(bar_x,bar_y,bar_width*fraction,bar_height),bar_color)
+ for marker in [0.33,0.66]:
+  var marker_x := bar_x+bar_width*marker
+  draw_line(Vector2(marker_x,bar_y-4.0),Vector2(marker_x,bar_y+bar_height+4.0),Color.WHITE,2.0)
+ var font: Font = ThemeDB.fallback_font
+ var phase_label := _loc("فرمانده • فاز %s/۳" % _fa_number(boss.boss_phase),"DREADNOUGHT • PHASE %d/3" % boss.boss_phase)
+ draw_string(font,Vector2(bar_x,bar_y-9.0),phase_label,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color(1.0,0.72,0.8))
+ if boss.boss_telegraph > 0.0:
+  var warning := _loc("حملهٔ سنگین در راه است","HEAVY ATTACK INCOMING")
+  draw_string(font,Vector2(bar_x+bar_width,bar_y+30.0),warning,HORIZONTAL_ALIGNMENT_RIGHT,-1,13,Color(1.0,0.35,0.35))
 
 func _nearest_enemy() -> Variant:
  var best: Variant = null
@@ -777,46 +925,49 @@ func _process(delta: float) -> void:
    var side:=rng.randi_range(0,1)*2-1
    var smoke_pos:Vector2=enemy.pos+Vector2(side*enemy.r*0.85,-enemy.r*0.45)
    particles.append({"pos":smoke_pos,"vel":Vector2(rng.randf_range(-22,22),rng.randf_range(-65,-25)),"life":0.55,"max":0.55,"color":Color("#5F5569") if rng.randf()<0.7 else Color("#FF7841"),"size":rng.randf_range(3.2,5.5)})
-  match enemy.mode:
-   "formation_hover":
-    var goal: Vector2=enemy.anchor+Vector2(sin(world_time*1.6+enemy.phase)*75.0,cos(world_time*2.1+enemy.phase)*18.0)
-    enemy.vel=(goal-enemy.pos)*2.4
-    if enemy.vel.length()>enemy.speed*1.4:
-     enemy.vel=enemy.vel.normalized()*enemy.speed*1.4
-    enemy.pos+=enemy.vel*effective_dt
-   "sine_patrol":
-    enemy.pos.x+=enemy.dir_x*enemy.speed*0.72*effective_dt
-    enemy.pos.y=enemy.base_y+sin(world_time*2.6+enemy.phase)*48.0
-    if enemy.pos.x<55:enemy.dir_x=1
-    elif enemy.pos.x>viewport_size.x-55:enemy.dir_x=-1
-   "strafe_cruiser":
-    var gx:=clampf(enemy.anchor.x+sin(world_time*1.1+enemy.phase)*viewport_size.x*0.24,70.0,viewport_size.x-70.0)
-    enemy.pos+=(Vector2(gx,enemy.anchor.y)-enemy.pos)*minf(1.0,2.0*effective_dt)
-   "swoop_arc":
-    var ta: float = world_time*1.35+enemy.phase
-    var goal2: Vector2=enemy.anchor+Vector2(sin(ta)*110.0,sin(ta*2.0)*55.0)
-    enemy.pos+=(goal2-enemy.pos)*minf(1.0,2.2*effective_dt)
-   "boss_cruiser":
-    var gy:=minf(155.0,viewport_size.y*0.23)
-    if enemy.pos.y<gy:enemy.pos.y+=75.0*effective_dt
-    else:enemy.pos.x=viewport_size.x*0.5+sin(world_time*0.9)*viewport_size.x*0.30
+  if enemy.kind == "boss":
+   _boss_update(enemy,effective_dt)
+   _boss_check_phase(enemy)
+  else:
+   match enemy.mode:
+    "formation_hover":
+     var goal: Vector2=enemy.anchor+Vector2(sin(world_time*1.6+enemy.phase)*75.0,cos(world_time*2.1+enemy.phase)*18.0)
+     enemy.vel=(goal-enemy.pos)*2.4
+     if enemy.vel.length()>enemy.speed*1.4:
+      enemy.vel=enemy.vel.normalized()*enemy.speed*1.4
+     enemy.pos+=enemy.vel*effective_dt
+    "sine_patrol":
+     enemy.pos.x+=enemy.dir_x*enemy.speed*0.72*effective_dt
+     enemy.pos.y=enemy.base_y+sin(world_time*2.6+enemy.phase)*48.0
+     if enemy.pos.x<55:enemy.dir_x=1
+     elif enemy.pos.x>viewport_size.x-55:enemy.dir_x=-1
+    "strafe_cruiser":
+     var gx:=clampf(enemy.anchor.x+sin(world_time*1.1+enemy.phase)*viewport_size.x*0.24,70.0,viewport_size.x-70.0)
+     enemy.pos+=(Vector2(gx,enemy.anchor.y)-enemy.pos)*minf(1.0,2.0*effective_dt)
+    "swoop_arc":
+     var ta: float = world_time*1.35+enemy.phase
+     var goal2: Vector2=enemy.anchor+Vector2(sin(ta)*110.0,sin(ta*2.0)*55.0)
+     enemy.pos+=(goal2-enemy.pos)*minf(1.0,2.2*effective_dt)
+    "boss_cruiser":
+     var gy:=minf(155.0,viewport_size.y*0.23)
+     if enemy.pos.y<gy:enemy.pos.y+=75.0*effective_dt
+     else:enemy.pos.x=viewport_size.x*0.5+sin(world_time*0.9)*viewport_size.x*0.30
   var toward: Vector2 = player-enemy.pos
   if toward.length()>1.0:enemy.aim=toward.angle()
-  enemy.shoot_cd-=effective_dt
-  if enemy.shoot_cd<=0.0 and enemy.pos.y>20.0:
-   var muzzle:Vector2=enemy.pos+Vector2(cos(enemy.aim),sin(enemy.aim))*(enemy.r*0.95)
-   _burst(muzzle,ENEMY_TYPES[enemy.kind].color,3,95,0.14,2.2)
-   if enemy.kind=="boss":
-    enemy.shoot_cd=1.45 if enemy.hp<enemy.max_hp*0.5 else 1.65
-    for angle_offset in [-0.36,-0.18,0.0,0.18,0.36]:
-     _enemy_shoot(enemy,enemy.aim+angle_offset,225.0,7.0,4.2)
-   elif enemy.kind=="gunship":
-    enemy.shoot_cd=2.1
-    for angle_offset in [-0.16,0.16]:
-     _enemy_shoot(enemy,enemy.aim+angle_offset,205.0,6.0,4.0)
-   else:
-    enemy.shoot_cd=rng.randf_range(2.3,3.6)
-    _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0)
+  if enemy.kind == "boss":
+   _boss_attack(enemy,effective_dt)
+  else:
+   enemy.shoot_cd-=effective_dt
+   if enemy.shoot_cd<=0.0 and enemy.pos.y>20.0:
+    var muzzle:Vector2=enemy.pos+Vector2(cos(enemy.aim),sin(enemy.aim))*(enemy.r*0.95)
+    _burst(muzzle,ENEMY_TYPES[enemy.kind].color,3,95,0.14,2.2)
+    if enemy.kind=="gunship":
+     enemy.shoot_cd=2.1
+     for angle_offset in [-0.16,0.16]:
+      _enemy_shoot(enemy,enemy.aim+angle_offset,205.0,6.0,4.0)
+    else:
+     enemy.shoot_cd=rng.randf_range(2.3,3.6)
+     _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0)
  for bullet in enemy_bullets:
   bullet.pos+=bullet.vel*effective_dt
   bullet.life-=effective_dt
@@ -837,16 +988,28 @@ func _process(delta: float) -> void:
    var hit_radius:float=enemy.r+bullet.radius+3.0
    if bullet.pos.distance_squared_to(enemy.pos)<hit_radius*hit_radius:
     bullet.hits.append(enemy.uid)
+    if enemy.kind == "boss" and (enemy.boss_invuln > 0.0 or enemy.boss_dying):
+     if bullet.pierce > 0:
+      bullet.pierce -= 1
+     else:
+      bullet.life = 0.0
+     continue
     enemy.hp-=bullet.damage
     enemy.flash=0.08
     _burst(bullet.pos,bullet.color,4,190,0.25,2.2)
     if bullet.pierce>0:bullet.pierce-=1
     else:bullet.life=0.0
-    if enemy.hp<=0.0:_kill_enemy(enemy)
+    if enemy.hp<=0.0:
+     if enemy.kind == "boss":
+      if not enemy.boss_dying:
+       _boss_start_death(enemy)
+     else:
+      _kill_enemy(enemy)
     elif sound_bank!=null:sound_bank.play_sfx("hit")
     if bullet.life<=0.0:break
  for enemy in enemies:
   if enemy.dead or player.distance_to(enemy.pos)>enemy.r+15.0:continue
+  if enemy.kind == "boss" and (enemy.boss_invuln > 0.0 or enemy.boss_dying):continue
   if dash_time>0.0:_kill_enemy(enemy)
   elif invulnerable<=0.0:
    if shield:
@@ -1671,7 +1834,9 @@ func _draw() -> void:
   draw_set_transform(screen_shake_offset,0,Vector2.ONE)
   _draw_game()
   draw_set_transform(Vector2.ZERO)
- if state=="play":_draw_hud(size)
+ if state=="play":
+  _draw_hud(size)
+  _draw_boss_hp_bar()
  if flash_time>0.0:draw_rect(Rect2(Vector2.ZERO,size),Color(1,1,1,flash_time*0.4))
 
 
@@ -1981,6 +2146,11 @@ func _draw_enemy(enemy: Dictionary) -> void:
  # Boss health ring, gunship health bar only after damage.
  if enemy.kind=="boss":
   draw_arc(enemy.pos,r+18,-PI/2,-PI/2+TAU*maxf(0.03,hp_frac),64,col,4)
+  if enemy.boss_telegraph > 0.0:
+   var pulse := 1.0 + sin(world_time * 40.0) * 0.3
+   draw_arc(enemy.pos,r*1.5*pulse,0,TAU,32,Color(1,0.15,0.15,0.8),3)
+  if enemy.boss_invuln > 0.0:
+   draw_arc(enemy.pos,r*1.7,0,TAU,32,Color(1,1,1,0.5),2)
  elif enemy.kind=="gunship" and enemy.hp<enemy.max_hp:
   var bw:=r*1.6
   draw_rect(Rect2(enemy.pos.x-bw/2,enemy.pos.y-r-12,bw,4),Color(0.16,0.08,0.22))
