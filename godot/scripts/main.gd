@@ -106,7 +106,7 @@ func _build_ui() -> void:
 	menu_panel.add_child(main_button)
 
 	secondary_button = _make_button("HOW TO PLAY", Color("#263d59"))
-	secondary_button.pressed.connect(_show_instructions)
+	secondary_button.pressed.connect(_on_secondary_pressed)
 	menu_panel.add_child(secondary_button)
 
 	hud = Control.new()
@@ -231,6 +231,11 @@ func _layout_ui() -> void:
 
 func _show_menu() -> void:
 	state = "menu"
+	title_label.text = "PARVAZ"
+	hint_label.text = "ARCADE FLIGHT"
+	main_button.text = "START FLIGHT"
+	secondary_button.text = "HOW TO PLAY"
+	secondary_button.disabled = false
 	menu_panel.visible = true
 	hud.visible = false
 	pause_panel.visible = false
@@ -240,8 +245,14 @@ func _show_instructions() -> void:
 	title_label.text = "HOW TO PLAY"
 	hint_label.text = "Drag to steer • Auto fire • Dash to evade"
 	main_button.text = "START FLIGHT"
-	secondary_button.text = "DRAG TO MOVE"
-	secondary_button.disabled = true
+	secondary_button.text = "BACK"
+	secondary_button.disabled = false
+
+func _on_secondary_pressed() -> void:
+	if state == "over" or title_label.text == "HOW TO PLAY":
+		_show_menu()
+	else:
+		_show_instructions()
 
 func _start_game() -> void:
 	state = "playing"
@@ -476,8 +487,6 @@ func _damage_player() -> void:
 		main_button.text = "FLY AGAIN"
 		secondary_button.text = "MAIN MENU"
 		secondary_button.disabled = false
-		secondary_button.pressed.disconnect(_show_instructions)
-		secondary_button.pressed.connect(_show_menu)
 		_layout_ui()
 
 func _emit_particles(pos: Vector2, color_value: Color, count: int) -> void:
