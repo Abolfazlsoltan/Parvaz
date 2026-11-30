@@ -442,6 +442,11 @@ func _reset_run() -> void:
  powerups_collected = 0
  flash_time = 0.0
  screen_shake = 0.0
+ screen_shake_offset = Vector2.ZERO
+ screen_shake_dir = Vector2.ZERO
+ hitstop_time = 0.0
+ time_punch = 0.0
+ chromatic_aberration = 0.0
  bullets.clear()
  enemy_bullets.clear()
  enemies.clear()
