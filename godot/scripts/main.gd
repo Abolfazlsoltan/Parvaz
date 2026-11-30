@@ -292,7 +292,7 @@ func _mission_enemies(number: int) -> Array:
 func _mission_reward(number: int) -> int:
  if number < 1 or number > CAMPAIGN_STAGE_COUNT:
   return 0
- var base := (120 + number * 40) * DIFFICULTIES[difficulty].reward
+ var base: float = float(120 + number * 40) * float(DIFFICULTIES[difficulty].reward)
  var mult := float(_ship().get("_upgrade_credit",1.0))
  return int(round(float(base) * mult))
 
@@ -1286,7 +1286,7 @@ func _process(delta: float) -> void:
    if float(bullet.get("telegraph",0.0)) > 0.0:
     bullet.telegraph = maxf(0.0,float(bullet.telegraph)-effective_dt)
     if bullet.telegraph <= 0.0:
-     bullet.vel = (player-bullet.pos).normalized()*900.0
+     bullet.vel = bullet.get("telegraph_dir",Vector2.DOWN).normalized()*900.0
    bullet.pos += bullet.vel*effective_dt
    bullet.life -= effective_dt
    if bullet.telegraph <= 0.0 and player.distance_to(bullet.pos) < bullet.radius+13.0:
@@ -2784,7 +2784,7 @@ func _draw_player() -> void:
  draw_circle(Vector2(r*0.35,-r*1.05),maxf(2.0,r*0.10),Color(0.25,1.0,0.55,blink))
  if muzzle_flash_time>0.0:
   var flash_strength:=clampf(muzzle_flash_time/0.07,0.0,1.0)
-  var flash_radius:=r*0.22*cfg.damage
+  var flash_radius: float = r*0.22*float(cfg.damage)
   draw_circle(Vector2(0,-r*1.38),flash_radius*1.8,Color(1.0,0.72,0.35,0.22*flash_strength))
   draw_circle(Vector2(0,-r*1.38),flash_radius,Color(1.0,0.96,0.72,0.72*flash_strength))
  draw_set_transform(screen_shake_offset,0,Vector2.ONE)
