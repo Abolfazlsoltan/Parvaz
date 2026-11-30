@@ -16,9 +16,9 @@ const SOUND_BANK_SCRIPT = preload("res://scripts/sound_bank.gd")
 const MISSIONS := [
  {"enemies":["scout"],"boss":false,"theme":0},
  {"enemies":["scout","interceptor"],"boss":false,"theme":1},
- {"enemies":["interceptor","swarmer"],"boss":true,"theme":2},
- {"enemies":["swarmer","sniper"],"boss":true,"theme":3},
- {"enemies":["scout","gunship"],"boss":true,"theme":0},
+ {"enemies":["kamikaze","interceptor"],"boss":true,"theme":2},
+ {"enemies":["splitter","swarmer"],"boss":true,"theme":3},
+ {"enemies":["shielder","gunship"],"boss":true,"theme":0},
  {"enemies":["sniper","interceptor"],"boss":true,"theme":1},
  {"enemies":["swarmer","gunship"],"boss":true,"theme":2},
  {"enemies":["sniper","gunship"],"boss":true,"theme":3},
@@ -61,7 +61,7 @@ const UPGRADE_BRANCHES := {
  "credit_bonus":{"fa":"پاداش اعتبار","en":"CREDIT BONUS","base_cost":800,"per_level":0.10,"max_level":5,"color":Color8(255,215,80)}
 }
 const DIFFICULTIES := {"easy":{"hp":0.7,"speed":0.8,"reward":0.8,"label":"CADET"},"normal":{"hp":1.0,"speed":1.0,"reward":1.0,"label":"PILOT"},"hard":{"hp":1.4,"speed":1.2,"reward":1.3,"label":"ACE"},"nightmare":{"hp":2.0,"speed":1.4,"reward":1.8,"label":"NIGHTMARE"}}
-const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"swarmer":{"hp":1,"speed":180.0,"r":14.0,"color":Color8(180,80,255),"score":20},"sniper":{"hp":3,"speed":60.0,"r":20.0,"color":Color8(80,200,130),"score":60},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
+const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"swarmer":{"hp":1,"speed":180.0,"r":14.0,"color":Color8(180,80,255),"score":20},"sniper":{"hp":3,"speed":60.0,"r":20.0,"color":Color8(80,200,130),"score":60},"kamikaze":{"hp":2,"speed":260.0,"r":16.0,"color":Color8(255,140,40),"score":45},"shielder":{"hp":5,"speed":90.0,"r":22.0,"color":Color8(80,220,255),"score":85},"splitter":{"hp":4,"speed":110.0,"r":24.0,"color":Color8(255,150,220),"score":70},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
 const FORMATIONS := {
  "v_shape":{"offsets":[Vector2(0,0),Vector2(-50,40),Vector2(50,40),Vector2(-100,80),Vector2(100,80),Vector2(-150,120),Vector2(150,120)]},
  "line_h":{"offsets":[Vector2(0,0),Vector2(-70,0),Vector2(70,0),Vector2(-140,0),Vector2(140,0),Vector2(-210,0),Vector2(210,0),Vector2(-280,0),Vector2(280,0)]},
@@ -570,13 +570,16 @@ func _spawn_subwave() -> void:
  var hp_scale: float = (1.0 + (stage-1)*0.14) * DIFFICULTIES[difficulty].hp
  var w: float = viewport_size.x
  var h: float = viewport_size.y
+ var mission_pool: Array = _mission_enemies(stage)
+ var primary_kind: String = str(mission_pool[0]) if mission_pool.size() > 0 else "scout"
+ var secondary_kind: String = str(mission_pool[1]) if mission_pool.size() > 1 else "interceptor"
  if subwave == 1:
   var count := mini(7,3+floori(float(stage)/2.0))
-  _spawn_formation("v_shape","scout",count,Vector2(w*0.5,-50.0),1,hp_scale)
+  _spawn_formation("v_shape",primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
  elif subwave == 2:
   var per_side := mini(5,2+floori(float(stage)/3.0))
-  _spawn_formation("pincer","swarmer",per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
-  _spawn_formation("pincer","swarmer",per_side,Vector2(w+60.0,h*0.18),-1,hp_scale,"formation_leader_inward")
+  _spawn_formation("pincer",secondary_kind,per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
+  _spawn_formation("pincer",secondary_kind,per_side,Vector2(w+60.0,h*0.18),-1,hp_scale,"formation_leader_inward")
  elif subwave == 3:
   var sniper_count := mini(5,2+floori(float(stage)/3.0))
   _spawn_formation("diamond","sniper",sniper_count,Vector2(w*0.5,-60.0),1,hp_scale)
@@ -637,6 +640,8 @@ func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anch
  var enemy: Dictionary = {"uid":uid,"kind":kind,"pos":pos,"vel":Vector2.ZERO,"hp":max_hp,"max_hp":max_hp,"r":spec.r,"speed":spec.speed*DIFFICULTIES[difficulty].speed,"score":spec.score,"mode":mode,"anchor":anchor if anchor != Vector2.ZERO else pos,"dir_x":dir_x,"base_y":base_y,"phase":phase,"rot":0.0,"aim":PI/2,"shoot_cd":shoot_cd,"flash":0.0,"dead":false}
  if kind == "boss":
   enemy.merge({"boss_phase":1,"boss_invuln":0.0,"boss_telegraph":0.0,"boss_attack_cd":2.2,"boss_attack_index":0,"boss_dying":false,"boss_death_timer":0.0,"boss_next_explosion":0.0},true)
+ if kind == "shielder":
+  enemy["shield_hp"] = 3.0
  enemies.append(enemy)
  return uid
 
@@ -653,7 +658,8 @@ func _spawn_formation(formation_id: String,kind: String,count: int,center: Vecto
   return
  count = clampi(count,1,offsets.size())
  var leader_anchor := Vector2(center.x,maxf(center.y,viewport_size.y*0.18))
- var leader_uid := _create_enemy(kind,center,leader_mode,leader_anchor,dir_x,leader_anchor.y,0.0,hp_scale,rng.randf_range(1.8,2.6))
+ var actual_leader_mode: String = "kamikaze_dive" if kind == "kamikaze" else leader_mode
+ var leader_uid := _create_enemy(kind,center,actual_leader_mode,leader_anchor,dir_x,leader_anchor.y,0.0,hp_scale,999.0 if kind == "kamikaze" else rng.randf_range(1.8,2.6))
  if leader_uid < 0:
   return
  var leader: Variant = _find_enemy_by_uid(leader_uid)
@@ -667,7 +673,8 @@ func _spawn_formation(formation_id: String,kind: String,count: int,center: Vecto
   if dir_x < 0:
    off.x = -off.x
   var start: Vector2 = center+off-Vector2(0.0,90.0)
-  var member_uid := _create_enemy(kind,start,"formation_member",center,dir_x,center.y+off.y,0.0,hp_scale,rng.randf_range(1.9,3.0))
+  var member_mode: String = "kamikaze_dive" if kind == "kamikaze" else "formation_member"
+  var member_uid := _create_enemy(kind,start,member_mode,center,dir_x,center.y+off.y,0.0,hp_scale,999.0 if kind == "kamikaze" else rng.randf_range(1.9,3.0))
   if member_uid < 0:
    continue
   var member: Variant = _find_enemy_by_uid(member_uid)
@@ -761,6 +768,10 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  if enemy.dead:
   return
  enemy.dead = true
+ if enemy.kind == "splitter":
+  for side in [-1,1]:
+   var child_pos: Vector2 = enemy.pos+Vector2(float(side)*22.0,0.0)
+   _create_enemy("swarmer",child_pos,"kamikaze_dive",child_pos,side,child_pos.y,0.0,1.0,999.0)
  var formation_id := str(enemy.get("formation_id",""))
  if not formation_id.is_empty():
   for other in enemies:
@@ -993,9 +1004,52 @@ func _fire_weapons() -> void:
  muzzle_flash_time=0.045*cfg.damage
  fire_cooldown = cfg.rate*(0.76 if overdrive_time>0 else 1.0)
 
-func _enemy_shoot(enemy: Dictionary,angle: float,speed: float,radius: float,life: float) -> void:
- if enemy_bullets.size() < 40:
-  enemy_bullets.append({"pos":enemy.pos,"vel":Vector2(cos(angle),sin(angle))*speed,"life":life,"radius":radius})
+func _enemy_shoot(enemy: Dictionary,angle: float,speed: float,radius: float,life: float,kind: String="straight",color: Color=Color(0,0,0,0)) -> void:
+ if enemy_bullets.size() >= 60:
+  return
+ var col: Color = color if color.a > 0.0 else ENEMY_TYPES[enemy.kind].color
+ var bullet: Dictionary = {
+  "pos":enemy.pos,
+  "vel":Vector2(cos(angle),sin(angle))*speed,
+  "life":life,
+  "radius":radius,
+  "kind":kind,
+  "color":col,
+  "age":0.0,
+  "steer_rate":0.0,
+  "aim_player":false,
+  "telegraph":0.0,
+  "telegraph_dir":Vector2(cos(angle),sin(angle)),
+  "exploded":false
+ }
+ if kind == "curved":
+  bullet["steer_rate"] = 1.4
+  bullet["aim_player"] = true
+ elif kind == "homing_weak":
+  bullet["steer_rate"] = 0.9
+  bullet["aim_player"] = true
+ elif kind == "laser":
+  bullet["telegraph"] = 0.25
+  bullet["vel"] = Vector2.ZERO
+ elif kind == "bomb":
+  bullet["vel"] = bullet["vel"] * 0.55
+ enemy_bullets.append(bullet)
+
+
+func _explode_bomb(bullet: Dictionary) -> void:
+ var center: Vector2 = bullet.pos
+ var color: Color = bullet.color
+ _shockwave(center,color,130.0)
+ _burst(center,color,20,320.0,0.5,3.8)
+ screen_shake = maxf(screen_shake,8.0)
+ if player.distance_to(center) < 130.0 and invulnerable <= 0.0:
+  if shield:
+   shield = false
+   invulnerable = 0.7
+   _shockwave(player,CYAN,85)
+   _burst(player,CYAN,20,300.0,0.45)
+  else:
+   _hurt_player()
 
 func _process(delta: float) -> void:
  _refresh_ui()
@@ -1184,6 +1238,10 @@ func _process(delta: float) -> void:
      var gy:=minf(155.0,viewport_size.y*0.23)
      if enemy.pos.y<gy:enemy.pos.y+=75.0*effective_dt
      else:enemy.pos.x=viewport_size.x*0.5+sin(world_time*0.9)*viewport_size.x*0.30
+    "kamikaze_dive":
+     var dive_direction: Vector2 = (player-enemy.pos).normalized()
+     enemy.vel = enemy.vel.lerp(dive_direction*enemy.speed*1.4,minf(1.0,4.0*effective_dt))
+     enemy.pos += enemy.vel*effective_dt
   var toward: Vector2 = player-enemy.pos
   if toward.length()>1.0:enemy.aim=toward.angle()
   if enemy.kind == "boss":
@@ -1194,28 +1252,75 @@ func _process(delta: float) -> void:
    if enemy.shoot_cd<=0.0 and enemy.pos.y>20.0:
     var muzzle:Vector2=enemy.pos+Vector2(cos(enemy.aim),sin(enemy.aim))*(enemy.r*0.95)
     _burst(muzzle,ENEMY_TYPES[enemy.kind].color,3,95,0.14,2.2)
-    if enemy.kind=="gunship":
-     enemy.shoot_cd=2.1
-     for angle_offset in [-0.16,0.16]:
-      _enemy_shoot(enemy,enemy.aim+angle_offset,205.0,6.0,4.0)
-    elif enemy.kind=="swarmer":
-     enemy.shoot_cd=rng.randf_range(1.4,2.0)
-     _enemy_shoot(enemy,enemy.aim,240.0,4.0,3.0)
-    elif enemy.kind=="sniper":
-     enemy.shoot_cd=rng.randf_range(3.0,3.8)
-     _enemy_shoot(enemy,enemy.aim,320.0,5.5,5.0)
-    else:
-     enemy.shoot_cd=rng.randf_range(2.3,3.6)
-     _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0)
+    match enemy.kind:
+     "gunship":
+      enemy.shoot_cd=2.1
+      for angle_offset in [-0.16,0.16]:
+       _enemy_shoot(enemy,enemy.aim+angle_offset,205.0,6.0,4.0,"straight")
+      if rng.randf() < 0.35:
+       _enemy_shoot(enemy,enemy.aim,130.0,9.0,3.2,"bomb",Color("#FF7040"))
+     "swarmer":
+      enemy.shoot_cd=rng.randf_range(1.4,2.0)
+      _enemy_shoot(enemy,enemy.aim,240.0,4.0,3.0,"curved",Color8(200,120,255))
+     "sniper":
+      enemy.shoot_cd=rng.randf_range(3.0,3.8)
+      _enemy_shoot(enemy,enemy.aim,900.0,5.5,0.9,"laser",Color("#7DFF8E"))
+     "interceptor":
+      enemy.shoot_cd=rng.randf_range(1.8,2.6)
+      _enemy_shoot(enemy,enemy.aim,220.0,4.5,3.5,"wave",Color8(255,215,60))
+     "kamikaze":
+      enemy.shoot_cd=999.0
+     "shielder":
+      enemy.shoot_cd=rng.randf_range(1.5,2.2)
+      _enemy_shoot(enemy,enemy.aim,200.0,5.0,3.5,"homing_weak",Color8(80,220,255))
+     "splitter":
+      enemy.shoot_cd=rng.randf_range(2.0,2.8)
+      _enemy_shoot(enemy,enemy.aim,210.0,5.0,3.0,"straight",Color8(255,150,220))
+     _:
+      enemy.shoot_cd=rng.randf_range(2.3,3.6)
+      _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0,"straight")
  for bullet in enemy_bullets:
-  bullet.pos+=bullet.vel*effective_dt
-  bullet.life-=effective_dt
-  if player.distance_to(bullet.pos)<bullet.radius+13.0:
-   bullet.life=0.0
-   if invulnerable<=0.0:
+  bullet.age = float(bullet.get("age",0.0)) + effective_dt
+  var bullet_kind: String = str(bullet.get("kind","straight"))
+  if bullet_kind == "laser":
+   if float(bullet.get("telegraph",0.0)) > 0.0:
+    bullet.telegraph = maxf(0.0,float(bullet.telegraph)-effective_dt)
+    if bullet.telegraph <= 0.0:
+     bullet.vel = (player-bullet.pos).normalized()*900.0
+   bullet.pos += bullet.vel*effective_dt
+   bullet.life -= effective_dt
+   if bullet.telegraph <= 0.0 and player.distance_to(bullet.pos) < bullet.radius+13.0:
+    bullet.life = 0.0
+    if invulnerable <= 0.0:
+     if shield:
+      shield = false
+      invulnerable = 0.7
+      _shockwave(player,CYAN,85)
+      _burst(player,CYAN,28,380,0.6)
+     else:
+      _hurt_player()
+   continue
+  if bool(bullet.get("aim_player",false)) and float(bullet.get("steer_rate",0.0)) > 0.0:
+   var current_speed: float = bullet.vel.length()
+   var desired_velocity: Vector2 = (player-bullet.pos).normalized()*current_speed
+   bullet.vel = bullet.vel.lerp(desired_velocity,minf(1.0,float(bullet.steer_rate)*effective_dt))
+   if bullet.vel.length_squared() > 0.001:
+    bullet.vel = bullet.vel.normalized()*current_speed
+  if bullet_kind == "wave" and bullet.vel.length_squared() > 0.001:
+   var perpendicular: Vector2 = Vector2(-bullet.vel.y,bullet.vel.x).normalized()
+   bullet.pos += perpendicular*sin(bullet.age*10.0)*85.0*effective_dt
+  bullet.pos += bullet.vel*effective_dt
+  bullet.life -= effective_dt
+  if bullet_kind == "bomb" and bullet.life <= 0.0 and not bool(bullet.get("exploded",false)):
+   bullet.exploded = true
+   _explode_bomb(bullet)
+   continue
+  if player.distance_to(bullet.pos) < bullet.radius+13.0:
+   bullet.life = 0.0
+   if invulnerable <= 0.0:
     if shield:
-     shield=false
-     invulnerable=0.7
+     shield = false
+     invulnerable = 0.7
      _shockwave(player,CYAN,85)
      _burst(player,CYAN,28,380,0.6)
     else:
@@ -1234,7 +1339,14 @@ func _process(delta: float) -> void:
       bullet.life = 0.0
       break
      continue
-    enemy.hp-=bullet.damage
+    var damage_to_hull: float = bullet.damage
+    if enemy.kind == "shielder" and float(enemy.get("shield_hp",0.0)) > 0.0:
+     var absorbed: float = minf(float(enemy.shield_hp),damage_to_hull)
+     enemy.shield_hp = maxf(0.0,float(enemy.shield_hp)-absorbed)
+     damage_to_hull -= absorbed
+     _shockwave(bullet.pos,Color8(80,220,255),40.0)
+    if damage_to_hull > 0.001:
+     enemy.hp -= damage_to_hull
     enemy.flash=0.08
     _burst(bullet.pos,bullet.color,4,190,0.25,2.2)
     _spawn_sparks(bullet.pos,bullet.color,-bullet.vel,5)
@@ -2563,8 +2675,34 @@ func _draw_game() -> void:
   draw_line(bullet.pos,tail,Color(1,1,1,0.9),1)
   draw_circle(bullet.pos,6.5,Color(bullet.color,0.20))
  for bullet in enemy_bullets:
-  draw_circle(bullet.pos,bullet.radius,PINK)
-  draw_arc(bullet.pos,bullet.radius,0,TAU,20,Color.WHITE,1)
+  var bullet_kind: String = str(bullet.get("kind","straight"))
+  var bullet_color: Color = bullet.get("color",PINK)
+  if bullet_kind == "laser":
+   if float(bullet.get("telegraph",0.0)) > 0.0:
+    var warning_dir: Vector2 = bullet.get("telegraph_dir",Vector2.DOWN)
+    draw_line(bullet.pos,bullet.pos+warning_dir*150.0,Color(1.0,0.3,0.3,0.48),2.0)
+   else:
+    var laser_dir: Vector2 = bullet.vel.normalized()
+    draw_line(bullet.pos,bullet.pos-laser_dir*32.0,bullet_color,3.0)
+    draw_line(bullet.pos,bullet.pos-laser_dir*32.0,Color.WHITE,1.2)
+   continue
+  if bullet_kind == "bomb":
+   var bomb_pulse: float = 1.0+sin(float(bullet.get("age",0.0))*12.0)*0.18
+   draw_circle(bullet.pos,bullet.radius*bomb_pulse,bullet_color)
+   draw_arc(bullet.pos,bullet.radius*bomb_pulse+3.0,0,TAU,16,Color(1,1,1,0.6),1.2)
+   continue
+  if bullet_kind in ["curved","homing_weak"]:
+   draw_circle(bullet.pos,bullet.radius,bullet_color)
+   var tail: Vector2 = bullet.pos-bullet.vel.normalized()*bullet.radius*2.2
+   draw_line(bullet.pos,tail,Color(bullet_color,0.5),2.0)
+   draw_arc(bullet.pos,bullet.radius,0,TAU,14,Color.WHITE,1.0)
+   continue
+  if bullet_kind == "wave":
+   draw_circle(bullet.pos,bullet.radius,bullet_color)
+   draw_arc(bullet.pos,bullet.radius+2.0,0,TAU,14,bullet_color.lightened(0.4),1.2)
+   continue
+  draw_circle(bullet.pos,bullet.radius,bullet_color)
+  draw_arc(bullet.pos,bullet.radius,0,TAU,20,Color.WHITE,1.0)
  for enemy in enemies:
   draw_circle(enemy.pos,enemy.r*1.35,Color(ENEMY_TYPES[enemy.kind].color,0.08))
   _draw_enemy(enemy)
@@ -2714,6 +2852,26 @@ func _draw_enemy(enemy: Dictionary) -> void:
   draw_polyline(sniper_shape,col,2.5,true)
   draw_line(Vector2(0,-r*1.8),Vector2(0,r*0.3),col,1.5)
   draw_arc(Vector2(0,r*0.3),r*0.25,0,TAU,16,col,1.5)
+ elif enemy.kind=="kamikaze":
+  var kamikaze_shape:=PackedVector2Array([Vector2(0,-r*1.2),Vector2(r*0.7,r*0.6),Vector2(0,r*0.3),Vector2(-r*0.7,r*0.6)])
+  draw_colored_polygon(kamikaze_shape,Color(0.25,0.08,0.02))
+  kamikaze_shape.append(kamikaze_shape[0])
+  draw_polyline(kamikaze_shape,col,2.5,true)
+  draw_circle(Vector2(0,r*0.6),r*0.22,Color(1,0.4,0.1))
+ elif enemy.kind=="shielder":
+  draw_circle(Vector2.ZERO,r,Color(0.05,0.15,0.2))
+  draw_arc(Vector2.ZERO,r,0,TAU,24,col,3.0)
+  var shield_fraction: float = clampf(float(enemy.get("shield_hp",0.0))/3.0,0.0,1.0)
+  if shield_fraction > 0.0:
+   draw_arc(Vector2.ZERO,r+6.0,0,TAU*shield_fraction,28,Color(0.3,0.85,1.0,0.75),2.5)
+ elif enemy.kind=="splitter":
+  var hexagon:=PackedVector2Array()
+  for i in range(6):
+   hexagon.append(Vector2(cos(float(i)*TAU/6.0),sin(float(i)*TAU/6.0))*r)
+  draw_colored_polygon(hexagon,Color(0.2,0.05,0.15))
+  hexagon.append(hexagon[0])
+  draw_polyline(hexagon,col,2.5,true)
+  draw_circle(Vector2.ZERO,r*0.35,Color(1,0.7,0.9))
  elif enemy.kind=="boss":
   var shape4:=PackedVector2Array([Vector2(0,-r*1.5),Vector2(r*0.45,-r*0.45),Vector2(r*1.25,r*0.6),Vector2(r*0.7,r*0.9),Vector2(0,r*0.5),Vector2(-r*0.7,r*0.9),Vector2(-r*1.25,r*0.6),Vector2(-r*0.45,-r*0.45)])
   draw_colored_polygon(shape4,Color(0.18,0.06,0.16));shape4.append(shape4[0]);draw_polyline(shape4,col,4,true)
