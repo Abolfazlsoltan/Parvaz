@@ -2064,7 +2064,10 @@ func _build_upgrades_ui() -> void:
 func _run_grade() -> Dictionary:
  var grade := "D"
  var grade_color := Color("#B03030")
- if score >= 30000 and current_run_damage <= 3:
+ if bool(last_run_snapshot.get("new_record",false)):
+  grade = "S"
+  grade_color = Color("#FFD23F")
+ elif score >= 30000 and current_run_damage <= 3:
   grade = "S"
   grade_color = Color("#FFD23F")
  elif score >= 15000 and current_run_damage <= 5:
