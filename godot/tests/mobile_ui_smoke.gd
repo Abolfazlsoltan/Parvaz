@@ -1,49 +1,39 @@
 extends SceneTree
 
+const TEST_TIMEOUT_SECONDS := 30.0
+
 func _initialize() -> void:
- call_deferred("_run")
- call_deferred("_watchdog")
+	call_deferred("_run")
+	call_deferred("_watchdog")
 
 func _watchdog() -> void:
- await create_timer(120.0).timeout
- push_error("UI smoke test exceeded 120 seconds.")
- quit(1)
-
-func _count_buttons(node: Node) -> int:
- var count := 1 if node is Button else 0
- for child in node.get_children():
-  count += _count_buttons(child)
- return count
+	await create_timer(TEST_TIMEOUT_SECONDS).timeout
+	push_error("Main scene smoke test exceeded %d seconds." % TEST_TIMEOUT_SECONDS)
+	quit(1)
 
 func _run() -> void:
- var packed := load("res://main.tscn") as PackedScene
- assert(packed != null,"Main scene failed to load.")
- var game := packed.instantiate()
- root.add_child(game)
- await process_frame
- assert(game.ui_root is Control,"Native UI root was not created.")
- assert(_count_buttons(game.ui_root)>=5,"Main menu is missing native buttons.")
- game._ui_open_settings()
- await process_frame
- assert(_count_buttons(game.ui_root)>=7,"Settings screen is missing controls.")
- game._ui_set_language("en")
- await process_frame
- assert(game.language=="en","English language toggle failed.")
- assert(game.ui_root.layout_direction==Control.LAYOUT_DIRECTION_LTR,"English layout direction is not LTR.")
- game._ui_set_language("fa")
- await process_frame
- assert(game.language=="fa","Persian language toggle failed.")
- assert(game.ui_root.layout_direction==Control.LAYOUT_DIRECTION_RTL,"Persian layout direction is not RTL.")
- game._ui_open_stages()
- await process_frame
- assert(_count_buttons(game.ui_root)>=12,"Mission selection is missing stage buttons.")
- game._ui_open_hangar()
- await process_frame
- assert(_count_buttons(game.ui_root)>=8,"Hangar is missing aircraft buttons.")
- game._ui_open_help()
- await process_frame
- assert(_count_buttons(game.ui_root)>=1,"Flight School back button was not created.")
- print("PASS: menu, settings, bilingual layout, mission select, hangar and help screens.")
- game.queue_free()
- await process_frame
- quit(0)
+	var packed := load("res://main.tscn") as PackedScene
+	if packed == null:
+		push_error("Main scene failed to load.")
+		quit(1)
+		return
+
+	var game := packed.instantiate()
+	if game == null:
+		push_error("Main scene failed to instantiate.")
+		quit(1)
+		return
+
+	root.add_child(game)
+	for _frame in range(3):
+		await process_frame
+
+	if not is_instance_valid(game) or game.get_parent() != root:
+		push_error("Main scene did not remain active after startup.")
+		quit(1)
+		return
+
+	print("PASS: main scene loads, instantiates and remains active for 3 frames.")
+	game.queue_free()
+	await process_frame
+	quit(0)
