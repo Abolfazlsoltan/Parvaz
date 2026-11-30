@@ -573,7 +573,8 @@ func _spawn_formation(formation_id: String,kind: String,count: int,center: Vecto
  if offsets.is_empty():
   return
  count = clampi(count,1,offsets.size())
- var leader_uid := _create_enemy(kind,center,leader_mode,center,dir_x,center.y,0.0,hp_scale,rng.randf_range(1.8,2.6))
+ var leader_anchor := Vector2(center.x,maxf(center.y,viewport_size.y*0.18))
+ var leader_uid := _create_enemy(kind,center,leader_mode,leader_anchor,dir_x,leader_anchor.y,0.0,hp_scale,rng.randf_range(1.8,2.6))
  if leader_uid < 0:
   return
  var leader: Variant = _find_enemy_by_uid(leader_uid)
@@ -584,6 +585,8 @@ func _spawn_formation(formation_id: String,kind: String,count: int,center: Vecto
  leader["formation_leader_uid"] = leader_uid
  for i in range(1,count):
   var off: Vector2 = offsets[i]
+  if dir_x < 0:
+   off.x = -off.x
   var start: Vector2 = center+off-Vector2(0.0,90.0)
   var member_uid := _create_enemy(kind,start,"formation_member",center,dir_x,center.y+off.y,0.0,hp_scale,rng.randf_range(1.9,3.0))
   if member_uid < 0:
