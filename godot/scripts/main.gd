@@ -177,6 +177,10 @@ var dash_requested := false
 var flash_time := 0.0
 var screen_shake := 0.0
 var screen_shake_offset := Vector2.ZERO
+var hitstop_time := 0.0
+var time_punch := 0.0
+var chromatic_aberration := 0.0
+var screen_shake_dir := Vector2.ZERO
 var uid := 0
 var safe_top := 0.0
 var safe_bottom := 0.0
@@ -645,6 +649,8 @@ func _hurt_player() -> void:
  invulnerable = 1.55
  screen_shake = 22.0
  flash_time = 0.35
+ chromatic_aberration = 1.0
+ _impact(Vector2.DOWN,26.0,0.05)
  combo = 1
  damage_taken_stage += 1
  if sound_bank!=null:sound_bank.play_sfx("hurt")
@@ -677,6 +683,8 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  _burst(enemy.pos,color,48 if big else 22,400,0.72,4.2)
  _shockwave(enemy.pos,color,125 if big else 58)
  screen_shake = maxf(screen_shake,14.0 if big else 6.0)
+ var heavy_impact: bool = enemy.kind in ["gunship","sniper","boss"]
+ _impact(Vector2.DOWN,18.0 if heavy_impact else 6.0,0.08 if heavy_impact else 0.03)
  combo = mini(12,combo+1) if combo_time>0 else 1
  combo_time = 2.4
  var points := int(enemy.score*combo*DIFFICULTIES[difficulty].reward)
@@ -789,6 +797,8 @@ func _boss_start_death(enemy: Dictionary) -> void:
  combo_time = 3.0
  enemy_bullets.clear()
  _shockwave(enemy.pos,Color8(255,85,120),150.0)
+ time_punch = 0.5
+ chromatic_aberration = 0.8
 
 func _boss_death_sequence(enemy: Dictionary,dt: float) -> void:
  enemy.boss_death_timer -= dt
@@ -887,7 +897,7 @@ func _fire_weapons() -> void:
   for angle in [-0.30,0.30]:
    _add_player_bullet(player+aim*18+perpendicular*angle*22,aim.rotated(angle),0,true,4)
  if sound_bank!=null:sound_bank.play_sfx(sfx)
- muzzle_flash_time=0.045
+ muzzle_flash_time=0.045*cfg.damage
  fire_cooldown = cfg.rate*(0.76 if overdrive_time>0 else 1.0)
 
 func _enemy_shoot(enemy: Dictionary,angle: float,speed: float,radius: float,life: float) -> void:
@@ -898,7 +908,18 @@ func _process(delta: float) -> void:
  _refresh_ui()
  if is_instance_valid(dash_ui_button):
   dash_ui_button.text=_loc("شتاب\nآماده" if dash_cooldown<=0.01 else "شارژ\n%s" % _fa_decimal(dash_cooldown),"DASH\nREADY" if dash_cooldown<=0.01 else "RECHARGE\n%.1fs" % dash_cooldown)
- var dt := minf(delta,0.033)
+ var frame_dt := minf(delta,0.033)
+ var dt := frame_dt
+ # Hit-stop uses unscaled frame time so its timer can always expire.
+ var hitstopped := hitstop_time > 0.0
+ if hitstopped:
+  hitstop_time = maxf(0.0,hitstop_time-frame_dt)
+  dt = 0.0
+ # Time punch scales the complete simulation clock, including effective_dt.
+ if time_punch > 0.0:
+  time_punch = maxf(0.0,time_punch-delta)
+  dt *= 0.35
+ chromatic_aberration = maxf(0.0,chromatic_aberration-delta*6.0)
  touch_ripple_time=maxf(0.0,touch_ripple_time-dt)
  ground_scroll += 42.0 * dt
  for star in stars:
@@ -906,6 +927,8 @@ func _process(delta: float) -> void:
  for layer in nebula_layers:
   layer.pos.y = fposmod(layer.pos.y+layer.speed*dt, viewport_size.y+layer.radius)
  if state=="stage_clear":
+  flash_time=maxf(0.0,flash_time-dt)
+  screen_shake=maxf(0.0,screen_shake-44.0*dt)
   victory_fly_time += dt
   if victory_fly_time < 0.95:
    player.y -= maxf(760.0,viewport_size.y*1.8)*dt
@@ -1121,6 +1144,9 @@ func _process(delta: float) -> void:
     enemy.hp-=bullet.damage
     enemy.flash=0.08
     _burst(bullet.pos,bullet.color,4,190,0.25,2.2)
+    _spawn_sparks(bullet.pos,bullet.color,-bullet.vel,5)
+    if enemy.kind in ["gunship","sniper"] or bullet.damage>1.5:
+     _impact(-bullet.vel,5.0,0.02)
     if bullet.pierce>0:bullet.pierce-=1
     else:bullet.life=0.0
     if enemy.hp<=0.0:
@@ -2051,9 +2077,24 @@ func _draw() -> void:
  if state=="menu":
   _draw_showcase_ship(size)
  if state=="play" or state=="over" or state=="stage_clear":
-  screen_shake_offset=(Vector2(rng.randf_range(-screen_shake,screen_shake),rng.randf_range(-screen_shake,screen_shake))*0.42) if screen_shake>0.1 else Vector2.ZERO
+  if screen_shake>0.1:
+   if screen_shake_dir.length_squared()>0.01:
+    var perp:=Vector2(-screen_shake_dir.y,screen_shake_dir.x)
+    var amt:=screen_shake*0.42
+    screen_shake_offset=screen_shake_dir*rng.randf_range(-amt,amt)+perp*rng.randf_range(-amt*0.4,amt*0.4)
+   else:
+    screen_shake_offset=Vector2(rng.randf_range(-screen_shake,screen_shake),rng.randf_range(-screen_shake,screen_shake))*0.42
+  else:
+   screen_shake_offset=Vector2.ZERO
   draw_set_transform(screen_shake_offset,0,Vector2.ONE)
   _draw_game()
+  draw_set_transform(Vector2.ZERO)
+ if chromatic_aberration>0.01:
+  var ca_offset:=chromatic_aberration*4.0
+  draw_set_transform(Vector2(ca_offset,0),0,Vector2.ONE)
+  draw_rect(Rect2(0,0,size.x,size.y),Color(1,0,0,0.06*chromatic_aberration))
+  draw_set_transform(Vector2(-ca_offset,0),0,Vector2.ONE)
+  draw_rect(Rect2(0,0,size.x,size.y),Color(0,0,1,0.06*chromatic_aberration))
   draw_set_transform(Vector2.ZERO)
  if state=="play":
   _draw_hud(size)
@@ -2300,6 +2341,11 @@ func _draw_player() -> void:
  var blink:=1.0 if int(t*1000)%700<180 else 0.35
  draw_circle(Vector2(-r*0.35,-r*1.05),maxf(2.0,r*0.10),Color(1.0,0.22,0.3,blink))
  draw_circle(Vector2(r*0.35,-r*1.05),maxf(2.0,r*0.10),Color(0.25,1.0,0.55,blink))
+ if muzzle_flash_time>0.0:
+  var flash_strength:=clampf(muzzle_flash_time/0.07,0.0,1.0)
+  var flash_radius:=r*0.22*cfg.damage
+  draw_circle(Vector2(0,-r*1.38),flash_radius*1.8,Color(1.0,0.72,0.35,0.22*flash_strength))
+  draw_circle(Vector2(0,-r*1.38),flash_radius,Color(1.0,0.96,0.72,0.72*flash_strength))
  draw_set_transform(screen_shake_offset,0,Vector2.ONE)
  if shield:
   var shield_r:=r*1.65+2.5*sin(t*9.0)
@@ -2560,3 +2606,28 @@ func _text(value: String,pos: Vector2,size: int,color: Color,centered: bool=true
   font = SystemFont.new()
  var width: float = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
  draw_string(font,Vector2(pos.x-width*0.5 if centered else pos.x,pos.y),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+
+func _impact(direction: Vector2, magnitude: float, stop_duration: float = 0.0) -> void:
+ screen_shake = maxf(screen_shake,magnitude)
+ if direction.length_squared()>0.01:
+  screen_shake_dir = direction.normalized()
+ if stop_duration>0.0:
+  hitstop_time = maxf(hitstop_time,stop_duration)
+
+
+func _spawn_sparks(pos: Vector2, color: Color, direction: Vector2, count: int = 6) -> void:
+ var base := direction.normalized() if direction.length_squared()>0.01 else Vector2.UP
+ var base_angle := base.angle()
+ for i in range(count):
+  var a := base_angle+rng.randf_range(-0.7,0.7)
+  var spd := rng.randf_range(180.0,320.0)
+  particles.append({
+   "pos":pos,
+   "vel":Vector2(cos(a),sin(a))*spd,
+   "life":rng.randf_range(0.18,0.32),
+   "max":0.32,
+   "color":color,
+   "size":rng.randf_range(1.8,3.0)
+  })
+ if particles.size()>120:
+  particles=particles.slice(particles.size()-120)
