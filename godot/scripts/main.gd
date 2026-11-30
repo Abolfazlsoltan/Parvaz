@@ -13,6 +13,20 @@ const SAVE_PATH := "user://neon_v3_save.json"
 const CAMPAIGN_STAGE_COUNT := 12
 const STAGE_TILE_COUNT := 12
 const SOUND_BANK_SCRIPT = preload("res://scripts/sound_bank.gd")
+const MISSIONS := [
+ {"enemies":["scout"],"boss":false,"theme":0},
+ {"enemies":["scout","interceptor"],"boss":false,"theme":1},
+ {"enemies":["interceptor","swarmer"],"boss":true,"theme":2},
+ {"enemies":["swarmer","sniper"],"boss":true,"theme":3},
+ {"enemies":["scout","gunship"],"boss":true,"theme":0},
+ {"enemies":["sniper","interceptor"],"boss":true,"theme":1},
+ {"enemies":["swarmer","gunship"],"boss":true,"theme":2},
+ {"enemies":["sniper","gunship"],"boss":true,"theme":3},
+ {"enemies":["interceptor","swarmer"],"boss":true,"theme":0},
+ {"enemies":["scout","sniper","gunship"],"boss":true,"theme":1},
+ {"enemies":["swarmer","sniper","gunship"],"boss":true,"theme":2},
+ {"enemies":["swarmer","interceptor","gunship"],"boss":true,"theme":3}
+]
 const MISSION_NAMES := [
  ["برخاست","FIRST LIFT"],
  ["کمین ابرها","CLOUD AMBUSH"],
@@ -101,6 +115,7 @@ var best_stage := 1
 var max_unlocked_stage := 1
 var selected_stage := 1
 var campaign_complete := false
+var best_per_stage: Dictionary = {}
 var score := 0
 var lives := 3
 var stage := 1
@@ -260,6 +275,47 @@ func _update_safe_insets() -> void:
  safe_top = maxf(0.0, float(safe.position.y) * scale_y)
  safe_bottom = maxf(0.0, float(window.y - (safe.position.y + safe.size.y)) * scale_y)
 
+func _mission_data(number: int) -> Dictionary:
+ if number < 1 or number > MISSIONS.size():
+  return {}
+ return MISSIONS[number - 1]
+
+
+func _mission_boss(number: int) -> bool:
+ return bool(_mission_data(number).get("boss",false))
+
+
+func _mission_enemies(number: int) -> Array:
+ return _mission_data(number).get("enemies",[])
+
+
+func _mission_reward(number: int) -> int:
+ if number < 1 or number > CAMPAIGN_STAGE_COUNT:
+  return 0
+ var base := (120 + number * 40) * DIFFICULTIES[difficulty].reward
+ var mult := float(_ship().get("_upgrade_credit",1.0))
+ return int(round(float(base) * mult))
+
+
+func _mission_theme_color(idx: int) -> Color:
+ match idx:
+  1: return Color("#C4784A")
+  2: return Color("#8FB4D6")
+  3: return Color("#16384A")
+  _: return Color("#1A7A96")
+
+
+func _enemy_icon(kind: String) -> String:
+ match kind:
+  "scout": return "▲"
+  "interceptor": return "◆"
+  "gunship": return "■"
+  "swarmer": return "✦"
+  "sniper": return "◎"
+  "boss": return "☠"
+  _: return "•"
+
+
 func _theme_color() -> Color:
  match stage_theme:
   1:
@@ -346,6 +402,9 @@ func _load_save() -> void:
   return
  high_score = maxi(0,int(data.get("hi",0)))
  best_stage = maxi(1,int(data.get("best_stage",1)))
+ var saved_best_per_stage: Variant = data.get("best_per_stage",{})
+ if saved_best_per_stage is Dictionary:
+  best_per_stage = saved_best_per_stage.duplicate(true)
  language = str(data.get("language","fa"))
  if language not in ["fa","en"]:language="fa"
  max_unlocked_stage = clampi(int(data.get("max_unlocked_stage",mini(best_stage,CAMPAIGN_STAGE_COUNT))),1,CAMPAIGN_STAGE_COUNT)
@@ -392,7 +451,7 @@ func _load_save() -> void:
 
 func _save() -> void:
  _sync_audio()
- var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"upgrades":upgrades,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated}
+ var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"upgrades":upgrades,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated,"best_per_stage":best_per_stage}
  # Atomic-style temp save, mirroring the Python game's write-then-replace persistence.
  var temp_path:=SAVE_PATH+".tmp"
  var file:=FileAccess.open(temp_path,FileAccess.WRITE)
@@ -488,9 +547,9 @@ func _start_run(requested_stage: int = -1) -> void:
 
 func _start_stage(number: int) -> void:
  stage = number
- stage_theme = (number - 1) % 4
+ stage_theme = int(_mission_data(number).get("theme",(number - 1) % 4))
  subwave = 1
- total_subwaves = 4 if number % 3 == 0 or number >= 4 else 3
+ total_subwaves = 4 if _mission_boss(number) else 3
  wave_spawned = false
  wave_delay = 0.6
  damage_taken_stage = 0
@@ -674,6 +733,10 @@ func _hurt_player() -> void:
  _shockwave(player,PINK,115)
  _burst(player,PINK,42,460,0.85,4.2)
  if hp <= 0:
+  var stage_key := str(stage)
+  var previous_stage_best := int(best_per_stage.get(stage_key,0))
+  if score > previous_stage_best:
+   best_per_stage[stage_key] = score
   state = "over"
   tutorial_active = false
   var high_score_before_run := high_score
@@ -1691,26 +1754,142 @@ func _ui_start_stage(number: int) -> void:
   _refresh_ui(true)
 
 func _build_stages_ui() -> void:
- var content:=_ui_screen(_loc("انتخاب مرحله","MISSION SELECT"),_loc("با تکمیل هر مرحله، مرحلهٔ بعدی باز می‌شود.","COMPLETE A MISSION TO UNLOCK THE NEXT."))
- var progress:=_ui_card(content,GOLD)
- _ui_label(progress,_loc("%s از %s مرحله باز شده" % [_fa_number(max_unlocked_stage),_fa_number(CAMPAIGN_STAGE_COUNT)],"%d / %d MISSIONS UNLOCKED" % [max_unlocked_stage,CAMPAIGN_STAGE_COUNT]),20,GOLD,true)
- var grid:=GridContainer.new()
- grid.columns=2 if viewport_size.y>=viewport_size.x else 4
- grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var content := _ui_screen(
+  _loc("انتخاب مرحله","MISSION SELECT"),
+  _loc("با تکمیل هر مرحله، مرحلهٔ بعدی باز می‌شود.","COMPLETE A MISSION TO UNLOCK THE NEXT.")
+ )
+ var progress := _ui_card(content,GOLD)
+ _ui_label(
+  progress,
+  _loc("%s از %s مرحله باز شده" % [_fa_number(max_unlocked_stage),_fa_number(CAMPAIGN_STAGE_COUNT)],
+   "%d / %d MISSIONS UNLOCKED" % [max_unlocked_stage,CAMPAIGN_STAGE_COUNT]),
+  20,GOLD,true
+ )
+ var grid := GridContainer.new()
+ grid.columns = 2 if viewport_size.y >= viewport_size.x else 4
+ grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  grid.add_theme_constant_override("h_separation",10)
  grid.add_theme_constant_override("v_separation",10)
  content.add_child(grid)
  for i in range(STAGE_TILE_COUNT):
-  var number:=i+1
-  var available:=number<=CAMPAIGN_STAGE_COUNT and number<=max_unlocked_stage
-  var complete:=number<max_unlocked_stage or (number==CAMPAIGN_STAGE_COUNT and campaign_complete)
-  var label:=_loc("مرحلهٔ %s" % _fa_number(number),"MISSION %02d" % number)+"\n"+_mission_name(number)
-  if complete:label+="\n"+_loc("تکمیل‌شده","CLEARED")
-  elif available:label+="\n"+_loc("آمادهٔ پرواز","READY")
-  elif number<=CAMPAIGN_STAGE_COUNT:label+="\n"+_loc("قفل","LOCKED")
-  else:label+="\n"+_loc("در به‌روزرسانی آینده","COMING SOON")
-  var accent:=GREEN if complete else (CYAN if available else Color("#59657B"))
-  _ui_button(grid,label,accent,118,Callable(self,"_ui_start_stage").bind(number),not available)
+  _build_stage_card(grid,i + 1)
+
+
+func _build_stage_card(parent: Control,number: int) -> void:
+ var available := number <= max_unlocked_stage and number <= CAMPAIGN_STAGE_COUNT
+ var complete := number < max_unlocked_stage or (number == CAMPAIGN_STAGE_COUNT and campaign_complete)
+ var is_next := number == max_unlocked_stage and not complete
+ var has_boss := _mission_boss(number)
+ var reward := _mission_reward(number)
+ var theme_idx := int(_mission_data(number).get("theme",(number - 1) % 4))
+ var theme_color: Color = _mission_theme_color(theme_idx)
+ var mission_title := _mission_name(number)
+ var accent: Color = GREEN if complete else (CYAN if available else Color("#59657B"))
+
+ var card := PanelContainer.new()
+ card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ card.custom_minimum_size = Vector2(0,188)
+ var sb := _ui_style(accent,Color("#10233D"),16)
+ if is_next:
+  sb.set_border_width_all(3)
+  sb.border_color = GOLD
+  sb.bg_color = Color("#1B2A46")
+ card.add_theme_stylebox_override("panel",sb)
+ parent.add_child(card)
+
+ var margin := MarginContainer.new()
+ margin.add_theme_constant_override("margin_left",10)
+ margin.add_theme_constant_override("margin_right",10)
+ margin.add_theme_constant_override("margin_top",10)
+ margin.add_theme_constant_override("margin_bottom",10)
+ card.add_child(margin)
+
+ var body := VBoxContainer.new()
+ body.add_theme_constant_override("separation",6)
+ margin.add_child(body)
+
+ var header := HBoxContainer.new()
+ header.add_theme_constant_override("separation",8)
+ body.add_child(header)
+ var num_lbl := Label.new()
+ num_lbl.text = _fa_number(number) if language == "fa" else str(number)
+ num_lbl.add_theme_font_size_override("font_size",30)
+ num_lbl.add_theme_color_override("font_color",accent)
+ header.add_child(num_lbl)
+ var theme_bar := ColorRect.new()
+ theme_bar.color = theme_color
+ theme_bar.custom_minimum_size = Vector2(8,30)
+ header.add_child(theme_bar)
+
+ var name_lbl := Label.new()
+ name_lbl.text = mission_title
+ name_lbl.add_theme_font_size_override("font_size",15)
+ name_lbl.add_theme_color_override("font_color",Color("#ECF4FF"))
+ name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ body.add_child(name_lbl)
+
+ var enemies_str := ""
+ for enemy_kind in _mission_enemies(number):
+  enemies_str += _enemy_icon(str(enemy_kind)) + " "
+ var enemies_lbl := Label.new()
+ enemies_lbl.text = enemies_str.strip_edges()
+ enemies_lbl.add_theme_font_size_override("font_size",16)
+ enemies_lbl.add_theme_color_override("font_color",Color("#AFC5E3"))
+ body.add_child(enemies_lbl)
+
+ var foot := HBoxContainer.new()
+ foot.add_theme_constant_override("separation",8)
+ body.add_child(foot)
+ if has_boss:
+  var boss_lbl := Label.new()
+  boss_lbl.text = "☠ BOSS"
+  boss_lbl.add_theme_font_size_override("font_size",13)
+  boss_lbl.add_theme_color_override("font_color",Color("#FF6E8A"))
+  foot.add_child(boss_lbl)
+ var reward_lbl := Label.new()
+ reward_lbl.text = "%s CR" % _fa_number(reward) if language == "fa" else "%d CR" % reward
+ reward_lbl.add_theme_font_size_override("font_size",13)
+ reward_lbl.add_theme_color_override("font_color",GOLD)
+ foot.add_child(reward_lbl)
+
+ var status_lbl := Label.new()
+ if complete:
+  status_lbl.text = _loc("✓ تکمیل‌شده","✓ CLEARED")
+  status_lbl.add_theme_color_override("font_color",GREEN)
+ elif is_next:
+  status_lbl.text = _loc("★ بعدی","★ NEXT")
+  status_lbl.add_theme_color_override("font_color",GOLD)
+ elif available:
+  status_lbl.text = _loc("آماده","READY")
+  status_lbl.add_theme_color_override("font_color",accent)
+ else:
+  status_lbl.text = _loc("🔒 قفل","🔒 LOCKED")
+  status_lbl.add_theme_color_override("font_color",Color("#77839A"))
+ status_lbl.add_theme_font_size_override("font_size",13)
+ body.add_child(status_lbl)
+
+ var best_score := int(best_per_stage.get(str(number),0))
+ if best_score > 0:
+  var best_lbl := Label.new()
+  best_lbl.text = _loc("بهترین: %s" % _fa_number(best_score),"BEST: %d" % best_score)
+  best_lbl.add_theme_font_size_override("font_size",12)
+  best_lbl.add_theme_color_override("font_color",Color("#88D9FF"))
+  body.add_child(best_lbl)
+
+ # Overlay button preserves the card layout while making the whole card tappable.
+ var tap_button := Button.new()
+ tap_button.flat = true
+ tap_button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ tap_button.focus_mode = Control.FOCUS_NONE
+ tap_button.disabled = not available
+ tap_button.mouse_filter = Control.MOUSE_FILTER_STOP
+ tap_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+ tap_button.add_theme_stylebox_override("hover",StyleBoxEmpty.new())
+ tap_button.add_theme_stylebox_override("pressed",StyleBoxEmpty.new())
+ tap_button.add_theme_stylebox_override("disabled",StyleBoxEmpty.new())
+ tap_button.pressed.connect(Callable(self,"_ui_start_stage").bind(number))
+ card.add_child(tap_button)
+
 
 func _ui_select_ship(id: String) -> void:
  var spec: Variant = _ship_by_id(id)
