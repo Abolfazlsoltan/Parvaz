@@ -38,6 +38,14 @@ const SHIPS := [
  {"id":"nova","name":"NOVA WARDEN","role":"Armored Pulse Interceptor","stage":5,"cost":5600,"primary":Color8(220,125,255),"secondary":Color8(85,38,125),"bullet":Color8(235,170,255),"size":29,"hp":6,"rate":0.18,"speed":960.0,"damage":1.55,"dash":0.98,"pattern":"pierce","ability":"High-Damage Piercing Pulse"},
  {"id":"oracle","name":"ORACLE-7","role":"Autonomous Seeker Fighter","stage":7,"cost":10200,"primary":Color8(100,255,220),"secondary":Color8(20,105,100),"bullet":Color8(125,255,230),"size":27,"hp":5,"rate":0.13,"speed":1100.0,"damage":1.2,"dash":0.82,"pattern":"smart","ability":"Dual Homing Smart Missiles"}
 ]
+const UPGRADE_BRANCHES := {
+ "damage":{"fa":"آسیب","en":"DAMAGE","base_cost":400,"per_level":0.08,"max_level":5,"color":Color8(255,100,100)},
+ "fire_rate":{"fa":"سرعت شلیک","en":"FIRE RATE","base_cost":500,"per_level":0.06,"max_level":5,"color":Color8(255,200,80)},
+ "hp":{"fa":"جان","en":"MAX HP","base_cost":700,"per_level":1.0,"max_level":5,"color":Color8(100,255,150)},
+ "move_speed":{"fa":"سرعت حرکت","en":"MOVE SPEED","base_cost":350,"per_level":0.05,"max_level":5,"color":Color8(100,200,255)},
+ "magnet":{"fa":"مگنت","en":"MAGNET RANGE","base_cost":300,"per_level":0.15,"max_level":5,"color":Color8(200,150,255)},
+ "credit_bonus":{"fa":"پاداش اعتبار","en":"CREDIT BONUS","base_cost":800,"per_level":0.10,"max_level":5,"color":Color8(255,215,80)}
+}
 const DIFFICULTIES := {"easy":{"hp":0.7,"speed":0.8,"reward":0.8,"label":"CADET"},"normal":{"hp":1.0,"speed":1.0,"reward":1.0,"label":"PILOT"},"hard":{"hp":1.4,"speed":1.2,"reward":1.3,"label":"ACE"},"nightmare":{"hp":2.0,"speed":1.4,"reward":1.8,"label":"NIGHTMARE"}}
 const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
 const ACHIEVEMENTS := [
@@ -78,6 +86,8 @@ var difficulty := "normal"
 var selected_ship := "viper"
 var unlocked_ships: Array[String] = ["viper"]
 var credits := 0
+var upgrades: Dictionary = {}
+var upgrades_return_state: String = "menu"
 var high_score := 0
 var best_stage := 1
 var max_unlocked_stage := 1
@@ -274,10 +284,33 @@ func _create_stars() -> void:
   background_structures.append({"pos":Vector2(rng.randf_range(30, maxf(60.0, viewport_size.x - 30)), rng.randf_range(30, maxf(80.0, viewport_size.y - 30))), "size":rng.randf_range(46.0, 110.0)})
 
 func _ship() -> Dictionary:
+ var base: Dictionary = SHIPS[0]
  for ship in SHIPS:
   if ship.id == selected_ship:
-   return ship
- return SHIPS[0]
+   base = ship
+   break
+ return _apply_upgrades(base.duplicate(true))
+
+
+func _apply_upgrades(cfg: Dictionary) -> Dictionary:
+ var lvl_dmg := int(upgrades.get("damage",0))
+ var lvl_rate := int(upgrades.get("fire_rate",0))
+ var lvl_hp := int(upgrades.get("hp",0))
+ var lvl_spd := int(upgrades.get("move_speed",0))
+ cfg.damage = float(cfg.damage) * (1.0 + 0.08 * lvl_dmg)
+ cfg.rate = maxf(0.045,float(cfg.rate) * (1.0 - 0.06 * lvl_rate))
+ cfg.hp = int(cfg.hp) + lvl_hp
+ cfg.speed = float(cfg.speed) * (1.0 + 0.05 * lvl_spd)
+ cfg["_upgrade_magnet"] = 1.0 + 0.15 * int(upgrades.get("magnet",0))
+ cfg["_upgrade_credit"] = 1.0 + 0.10 * int(upgrades.get("credit_bonus",0))
+ return cfg
+
+
+func _gain_credits(amount: int) -> void:
+ if amount <= 0:
+  return
+ var multiplier := float(_ship().get("_upgrade_credit",1.0))
+ credits += maxi(0,roundi(float(amount)*multiplier))
 
 func _ship_by_id(id: String) -> Variant:
  for ship in SHIPS:
@@ -306,6 +339,11 @@ func _load_save() -> void:
   max_unlocked_stage = clampi(maxi(max_unlocked_stage,9),1,CAMPAIGN_STAGE_COUNT)
   campaign_complete = false
  credits = maxi(0,int(data.get("credits",0)))
+ upgrades.clear()
+ var saved_upgrades: Variant = data.get("upgrades",{})
+ if saved_upgrades is Dictionary:
+  for key in UPGRADE_BRANCHES.keys():
+   upgrades[key] = clampi(int(saved_upgrades.get(key,0)),0,int(UPGRADE_BRANCHES[key].max_level))
  target_fps = 60 if int(data.get("target_fps",60)) >= 60 else 45
  steer_sensitivity = clampf(float(data.get("steer_sensitivity",1.0)),0.7,1.35)
  total_powerups = maxi(0,int(data.get("total_powerups",0)))
@@ -337,7 +375,7 @@ func _load_save() -> void:
 
 func _save() -> void:
  _sync_audio()
- var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated}
+ var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"upgrades":upgrades,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated}
  # Atomic-style temp save, mirroring the Python game's write-then-replace persistence.
  var temp_path:=SAVE_PATH+".tmp"
  var file:=FileAccess.open(temp_path,FileAccess.WRITE)
@@ -493,7 +531,7 @@ func _update_stage_director(dt: float) -> void:
    if sound_bank!=null:sound_bank.play_sfx("stage_clear")
    var bonus := int(350*stage*DIFFICULTIES[difficulty].reward)
    score += bonus
-   credits += int((120+stage*40)*DIFFICULTIES[difficulty].reward)
+   _gain_credits(int((120+stage*40)*DIFFICULTIES[difficulty].reward))
    _popup(player+Vector2(0,-40),"STAGE %d CLEAR! +%d" % [stage,bonus],GOLD)
    _shockwave(player,GOLD,170)
    _check_ship_unlocks()
@@ -576,7 +614,7 @@ func _hurt_player() -> void:
   state = "over"
   tutorial_active = false
   high_score = maxi(high_score,score)
-  credits += floori(float(score)/15.0)
+  _gain_credits(floori(float(score)/15.0))
   _check_achievements()
   _save()
   if sound_bank!=null:sound_bank.stop_music()
@@ -598,7 +636,7 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  combo_time = 2.4
  var points := int(enemy.score*combo*DIFFICULTIES[difficulty].reward)
  score += points
- credits += maxi(2,floori(float(points)/25.0))
+ _gain_credits(maxi(2,floori(float(points)/25.0)))
  _popup(enemy.pos,"+%d" % points,color)
  if allow_drop and rng.randf() < (0.45 if enemy.kind=="gunship" else 0.13):
   _spawn_powerup(enemy.pos)
@@ -1039,7 +1077,7 @@ func _process(delta: float) -> void:
   item.pos+=item.vel*dt
   var toward_player:Vector2=player-item.pos
   var distance:=toward_player.length()
-  var magnet_range:=220.0 if magnet_time>0 else 130.0
+  var magnet_range: float = (220.0 if magnet_time>0 else 130.0) * float(_ship().get("_upgrade_magnet",1.0))
   if distance<magnet_range and distance>1.0:
    item.pos+=toward_player.normalized()*340.0*dt
    distance=player.distance_to(item.pos)
@@ -1290,6 +1328,7 @@ func _refresh_ui(force: bool=false) -> void:
   "menu":_build_menu_ui()
   "stages":_build_stages_ui()
   "hangar":_build_hangar_ui()
+  "upgrades":_build_upgrades_ui()
   "settings":_build_settings_ui()
   "help":_build_help_ui()
   "achievements":_build_achievements_ui()
@@ -1420,6 +1459,7 @@ func _ui_back() -> void:
   paused=settings_return_paused
   if state=="play" and not paused and not muted and sound_bank!=null:sound_bank.start_music()
  elif state=="achievements":state=achievements_return_state
+ elif state=="upgrades":state=upgrades_return_state
  else:state="menu"
  _refresh_ui(true)
  queue_redraw()
@@ -1462,6 +1502,7 @@ func _build_menu_ui() -> void:
  _ui_button(content, _loc("ادامهٔ پرواز", "CONTINUE"), GREEN, 74, Callable(self, "_ui_start_stage").bind(selected_stage))
  _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages"))
  _ui_button(content, _loc("آشیانهٔ هواپیماها", "AIRCRAFT HANGAR"), GOLD, 66, Callable(self, "_ui_open_hangar"))
+ _ui_button(content, _loc("فروشگاه ارتقا", "UPGRADE SHOP"), PURPLE, 66, Callable(self, "_ui_open_upgrades"))
  var row := HBoxContainer.new()
  row.add_theme_constant_override("separation", 8)
  content.add_child(row)
@@ -1475,6 +1516,12 @@ func _ui_open_stages() -> void:
 
 func _ui_open_hangar() -> void:
  state="hangar"
+ _refresh_ui(true)
+
+
+func _ui_open_upgrades() -> void:
+ upgrades_return_state = state
+ state = "upgrades"
  _refresh_ui(true)
 
 func _ui_open_settings() -> void:
@@ -1806,9 +1853,74 @@ func _ui_next_stage() -> void:
   state="stages"
   _refresh_ui(true)
 
+func _upgrade_cost(key: String, current_level: int) -> int:
+ var branch: Dictionary = UPGRADE_BRANCHES[key]
+ return ceili(float(branch.base_cost) * pow(1.6,float(current_level)))
+
+
+func _upgrade_effect_text(key: String, level: int, max_level: int) -> String:
+ var per_level := float(UPGRADE_BRANCHES[key].per_level)
+ var current := level * per_level
+ var next_value := (level + 1) * per_level
+ var current_text := ""
+ var next_text := ""
+ match key:
+  "hp":
+   current_text = "+%s HP" % _fa_number(level)
+   next_text = "+%s HP" % _fa_number(level+1)
+  "fire_rate":
+   current_text = "-%s%% cooldown" % _fa_number(int(current*100.0))
+   next_text = "-%s%% cooldown" % _fa_number(int(next_value*100.0))
+  _:
+   current_text = "+%s%%" % _fa_number(int(current*100.0))
+   next_text = "+%s%%" % _fa_number(int(next_value*100.0))
+ if level >= max_level:
+  return _loc("اثر نهایی: %s" % current_text,"FINAL: %s" % current_text)
+ return _loc("اکنون %s  ←  بعدی %s" % [current_text,next_text],"NOW %s  ->  NEXT %s" % [current_text,next_text])
+
+
+func _ui_buy_upgrade(key: String) -> void:
+ if not UPGRADE_BRANCHES.has(key):
+  return
+ var branch: Dictionary = UPGRADE_BRANCHES[key]
+ var level := int(upgrades.get(key,0))
+ var max_level := int(branch.max_level)
+ if level >= max_level:
+  return
+ var cost := _upgrade_cost(key,level)
+ if credits < cost:
+  _popup(player,_loc("اعتبار کافی نیست","NOT ENOUGH CREDITS"),PINK)
+  return
+ credits -= cost
+ upgrades[key] = level+1
+ _save()
+ _popup(player,_loc("ارتقا خریداری شد","UPGRADE PURCHASED"),branch.color)
+ _refresh_ui(true)
+ queue_redraw()
+
+
+func _build_upgrades_ui() -> void:
+ var content := _ui_screen(_loc("فروشگاه ارتقا","UPGRADE SHOP"),_loc("ارتقاها دائمی‌اند و روی همهٔ جنگنده‌ها اعمال می‌شوند.","PERMANENT UPGRADES APPLY TO EVERY AIRCRAFT."))
+ var balance := _ui_card(content,GOLD)
+ _ui_label(balance,_loc("اعتبار: %s" % _fa_number(credits),"CREDITS: %d" % credits),22,GOLD,true)
+ for key in UPGRADE_BRANCHES.keys():
+  var branch: Dictionary = UPGRADE_BRANCHES[key]
+  var level := int(upgrades.get(key,0))
+  var max_level := int(branch.max_level)
+  var is_max := level >= max_level
+  var cost := _upgrade_cost(key,level)
+  var card := _ui_card(content,branch.color)
+  _ui_label(card,_loc(str(branch.fa),str(branch.en)),21,branch.color,true)
+  _ui_label(card,_loc("سطح %s از %s" % [_fa_number(level),_fa_number(max_level)],"LEVEL %d / %d" % [level,max_level]),16,Color("#C8D7EA"),true)
+  _ui_label(card,_upgrade_effect_text(key,level,max_level),15,Color("#DDE8F7"),true)
+  var button_text := _loc("حداکثر سطح","MAX LEVEL") if is_max else _loc("خرید با %s اعتبار" % _fa_number(cost),"BUY FOR %d CREDITS" % cost)
+  _ui_button(card,button_text,branch.color,58,Callable(self,"_ui_buy_upgrade").bind(key),is_max or credits<cost)
+
+
 func _build_game_over_ui() -> void:
  var body:=_ui_center_modal(_loc("مأموریت ناموفق","MISSION FAILED"),_loc("امتیاز: %s   رکورد: %s" % [_fa_number(score),_fa_number(high_score)],"SCORE: %d   RECORD: %d" % [score,high_score]))
  _ui_button(body,_loc("تلاش دوباره","RETRY MISSION"),CYAN,72,Callable(self,"_ui_restart_stage"))
+ _ui_button(body,_loc("فروشگاه ارتقا","UPGRADE SHOP"),PURPLE,68,Callable(self,"_ui_open_upgrades"))
  _ui_button(body,_loc("بازگشت به منو","MAIN MENU"),GOLD,68,Callable(self,"_ui_exit_to_menu"))
 
 func _build_stage_clear_ui() -> void:
