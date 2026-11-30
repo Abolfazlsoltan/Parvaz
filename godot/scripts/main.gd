@@ -47,7 +47,15 @@ const UPGRADE_BRANCHES := {
  "credit_bonus":{"fa":"پاداش اعتبار","en":"CREDIT BONUS","base_cost":800,"per_level":0.10,"max_level":5,"color":Color8(255,215,80)}
 }
 const DIFFICULTIES := {"easy":{"hp":0.7,"speed":0.8,"reward":0.8,"label":"CADET"},"normal":{"hp":1.0,"speed":1.0,"reward":1.0,"label":"PILOT"},"hard":{"hp":1.4,"speed":1.2,"reward":1.3,"label":"ACE"},"nightmare":{"hp":2.0,"speed":1.4,"reward":1.8,"label":"NIGHTMARE"}}
-const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
+const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"swarmer":{"hp":1,"speed":180.0,"r":14.0,"color":Color8(180,80,255),"score":20},"sniper":{"hp":3,"speed":60.0,"r":20.0,"color":Color8(80,200,130),"score":60},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
+const FORMATIONS := {
+ "v_shape":{"offsets":[Vector2(0,0),Vector2(-50,40),Vector2(50,40),Vector2(-100,80),Vector2(100,80),Vector2(-150,120),Vector2(150,120)]},
+ "line_h":{"offsets":[Vector2(0,0),Vector2(-70,0),Vector2(70,0),Vector2(-140,0),Vector2(140,0),Vector2(-210,0),Vector2(210,0),Vector2(-280,0),Vector2(280,0)]},
+ "arc":{"offsets":[Vector2(0,0),Vector2(-60,25),Vector2(60,25),Vector2(-120,60),Vector2(120,60),Vector2(-175,105),Vector2(175,105)]},
+ "pincer":{"offsets":[Vector2(0,0),Vector2(55,-15),Vector2(55,55),Vector2(110,30),Vector2(110,100)]},
+ "column":{"offsets":[Vector2(0,0),Vector2(0,55),Vector2(0,110),Vector2(0,165),Vector2(-55,55),Vector2(55,55)]},
+ "diamond":{"offsets":[Vector2(0,0),Vector2(0,-55),Vector2(0,55),Vector2(-60,0),Vector2(60,0),Vector2(-60,-55),Vector2(60,-55)]}
+}
 const ACHIEVEMENTS := [
  {"id":"first_blood","name":"First Blood","desc":"Destroy your first enemy"},
  {"id":"stage_5","name":"Veteran Pilot","desc":"Reach Stage 5"},
@@ -484,31 +492,25 @@ func _spawn_subwave() -> void:
  var w: float = viewport_size.x
  var h: float = viewport_size.y
  if subwave == 1:
-  var count := mini(10,5+floori(float(stage)/2.0)+(1 if stage>=9 else 0))
-  for i in range(count):
-   var offset := i-floori(float(count)/2.0)
-   var x := w*0.5+offset*minf(75.0,w*0.085)
-   _create_enemy("scout",Vector2(x,-40-abs(offset)*34),"formation_hover",Vector2(x,h*0.22+abs(offset)*24),1,h*0.22,i*0.5,hp_scale,rng.randf_range(1.6,3.0))
+  var count := mini(7,3+floori(float(stage)/2.0))
+  _spawn_formation("v_shape","scout",count,Vector2(w*0.5,-50.0),1,hp_scale)
  elif subwave == 2:
-  var per_side := mini(5,3+floori(float(stage)/3.0))
-  for side in [-1,1]:
-   for i in range(per_side):
-    var x: float = -45-i*55 if side == -1 else w+45+i*55
-    var y: float = h*(0.18+i*0.07)
-    _create_enemy("interceptor",Vector2(x,y),"sine_patrol",Vector2(x,y),-side,y,i*0.85,hp_scale,rng.randf_range(1.5,2.8))
+  var per_side := mini(5,2+floori(float(stage)/3.0))
+  _spawn_formation("pincer","swarmer",per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
+  _spawn_formation("pincer","swarmer",per_side,Vector2(w+60.0,h*0.18),-1,hp_scale,"formation_leader_inward")
  elif subwave == 3:
+  var sniper_count := mini(5,2+floori(float(stage)/3.0))
+  _spawn_formation("diamond","sniper",sniper_count,Vector2(w*0.5,-60.0),1,hp_scale)
   var gunships := mini(3,1+floori(float(stage)/3.0))
   for i in range(gunships):
    var x := w*(i+1.0)/(gunships+1.0)
-   _create_enemy("gunship",Vector2(x,-55),"strafe_cruiser",Vector2(x,h*0.24),1,h*0.24,i*1.4,hp_scale,1.4)
-  var escorts := mini(6,2+floori(float(stage)/2.0))
-  for i in range(escorts):
-   var x := w*(0.15+0.7*(float(i)/maxi(1,escorts-1)))
-   _create_enemy("scout",Vector2(x,-95),"swoop_arc",Vector2(x,h*0.34),1,h*0.34,i*0.9,hp_scale,rng.randf_range(1.8,3.2))
+   _create_enemy("gunship",Vector2(x,-110.0),"strafe_cruiser",Vector2(x,h*0.24),1,h*0.24,i*1.4,hp_scale,1.4)
+  var escorts := mini(4,1+floori(float(stage)/4.0))
+  _spawn_formation("arc","interceptor",escorts,Vector2(w*0.5,-180.0),1,hp_scale)
  else:
-  _create_enemy("boss",Vector2(w*0.5,-90),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
+  _create_enemy("boss",Vector2(w*0.5,-90.0),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
   for side in [-1,1]:
-   _create_enemy("interceptor",Vector2(w*0.5+side*160,-50),"formation_hover",Vector2(w*0.5+side*170,h*0.26),1,h*0.26,side,hp_scale,2.0)
+   _create_enemy("interceptor",Vector2(w*0.5+side*160.0,-50.0),"formation_hover",Vector2(w*0.5+side*170.0,h*0.26),1,h*0.26,side,hp_scale,2.0)
  wave_spawned = true
 
 func _update_stage_director(dt: float) -> void:
@@ -547,9 +549,9 @@ func _update_stage_director(dt: float) -> void:
    state = "stage_clear"
    _save()
 
-func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anchor: Vector2=Vector2.ZERO,dir_x: int=1,base_y: float=150.0,phase: float=0.0,hp_multiplier: float=1.0,shoot_cd: float=2.0) -> void:
+func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anchor: Vector2=Vector2.ZERO,dir_x: int=1,base_y: float=150.0,phase: float=0.0,hp_multiplier: float=1.0,shoot_cd: float=2.0) -> int:
  if enemies.size() >= 22:
-  return
+  return -1
  var spec: Dictionary = ENEMY_TYPES[kind]
  var max_hp := maxi(1,roundi(spec.hp*hp_multiplier))
  uid += 1
@@ -557,6 +559,41 @@ func _create_enemy(kind: String,pos: Vector2,mode: String="formation_hover",anch
  if kind == "boss":
   enemy.merge({"boss_phase":1,"boss_invuln":0.0,"boss_telegraph":0.0,"boss_attack_cd":2.2,"boss_attack_index":0,"boss_dying":false,"boss_death_timer":0.0,"boss_next_explosion":0.0},true)
  enemies.append(enemy)
+ return uid
+
+func _find_enemy_by_uid(target_uid: int) -> Variant:
+ for enemy in enemies:
+  if int(enemy.get("uid",-1)) == target_uid and not enemy.dead:
+   return enemy
+ return null
+
+func _spawn_formation(formation_id: String,kind: String,count: int,center: Vector2,dir_x: int,hp_scale: float,leader_mode: String="formation_leader_sweep") -> void:
+ var formation: Dictionary = FORMATIONS.get(formation_id,{})
+ var offsets: Array = formation.get("offsets",[])
+ if offsets.is_empty():
+  return
+ count = clampi(count,1,offsets.size())
+ var leader_uid := _create_enemy(kind,center,leader_mode,center,dir_x,center.y,0.0,hp_scale,rng.randf_range(1.8,2.6))
+ if leader_uid < 0:
+  return
+ var leader: Variant = _find_enemy_by_uid(leader_uid)
+ if leader == null:
+  return
+ var group_id := "%d_%d_%d" % [stage,subwave,leader_uid]
+ leader["formation_id"] = group_id
+ leader["formation_leader_uid"] = leader_uid
+ for i in range(1,count):
+  var off: Vector2 = offsets[i]
+  var start: Vector2 = center+off-Vector2(0.0,90.0)
+  var member_uid := _create_enemy(kind,start,"formation_member",center,dir_x,center.y+off.y,0.0,hp_scale,rng.randf_range(1.9,3.0))
+  if member_uid < 0:
+   continue
+  var member: Variant = _find_enemy_by_uid(member_uid)
+  if member == null:
+   continue
+  member["formation_id"] = group_id
+  member["formation_leader_uid"] = leader_uid
+  member["formation_offset"] = off
 
 func _spawn_powerup(pos: Vector2,kind: String="") -> void:
  if kind.is_empty():
@@ -623,6 +660,11 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  if enemy.dead:
   return
  enemy.dead = true
+ var formation_id := str(enemy.get("formation_id",""))
+ if not formation_id.is_empty():
+  for other in enemies:
+   if not other.dead and str(other.get("formation_id","")) == formation_id:
+    other["formation_rage"] = minf(1.0,float(other.get("formation_rage",0.0))+0.25)
  total_kills += 1
  if sound_bank!=null:sound_bank.play_sfx("big_explode" if enemy.kind in ["gunship","boss"] else "explode")
  if enemy.kind == "boss":
@@ -958,6 +1000,7 @@ func _process(delta: float) -> void:
  for enemy in enemies:
   enemy.rot+=effective_dt*2.2
   enemy.flash=maxf(0.0,enemy.flash-dt)
+  enemy["formation_rage"] = maxf(0.0,float(enemy.get("formation_rage",0.0))-0.20*effective_dt)
   if enemy.kind=="gunship":enemy.hull_angle=PI/2+sin(world_time*1.1+enemy.phase)*0.22
   elif enemy.kind=="boss" and enemy.hp<enemy.max_hp*0.5 and rng.randf()<0.35:
    var side:=rng.randi_range(0,1)*2-1
@@ -986,6 +1029,37 @@ func _process(delta: float) -> void:
      var ta: float = world_time*1.35+enemy.phase
      var goal2: Vector2=enemy.anchor+Vector2(sin(ta)*110.0,sin(ta*2.0)*55.0)
      enemy.pos+=(goal2-enemy.pos)*minf(1.0,2.2*effective_dt)
+    "formation_leader_sweep":
+     var target_y: float = enemy.anchor.y
+     if enemy.pos.y < target_y-5.0:
+      enemy.pos.y = minf(target_y,enemy.pos.y+enemy.speed*1.2*effective_dt)
+     else:
+      enemy.pos.y = target_y+sin(world_time*1.4+enemy.phase)*18.0
+      enemy.pos.x = clampf(enemy.anchor.x+sin(world_time*0.7+enemy.phase)*viewport_size.x*0.32,enemy.r,viewport_size.x-enemy.r)
+    "formation_leader_inward":
+     var target_y2: float = enemy.anchor.y
+     if enemy.pos.y < target_y2-5.0:
+      enemy.pos.y = minf(target_y2,enemy.pos.y+enemy.speed*1.2*effective_dt)
+     else:
+      enemy.pos.y = target_y2+sin(world_time*1.4+enemy.phase)*18.0
+      enemy.pos.x += float(enemy.dir_x)*enemy.speed*0.75*effective_dt
+      if enemy.dir_x > 0 and enemy.pos.x > viewport_size.x*0.78:
+       enemy.dir_x = -1
+      elif enemy.dir_x < 0 and enemy.pos.x < viewport_size.x*0.22:
+       enemy.dir_x = 1
+    "formation_member":
+     var leader: Variant = _find_enemy_by_uid(int(enemy.get("formation_leader_uid",-1)))
+     if leader != null:
+      var formation_target: Vector2 = leader.pos+Vector2(enemy.get("formation_offset",Vector2.ZERO))
+      enemy.pos += (formation_target-enemy.pos)*minf(1.0,6.0*effective_dt)
+     else:
+      enemy.mode = "formation_breakaway"
+      var break_dir := Vector2(float(enemy.get("dir_x",1))*0.72,1.0).normalized()
+      enemy.vel = break_dir*maxf(110.0,enemy.speed*0.9)
+      enemy["formation_rage"] = maxf(float(enemy.get("formation_rage",0.0)),0.25)
+    "formation_breakaway":
+     enemy.pos += enemy.vel*effective_dt
+     enemy.vel = enemy.vel.lerp(Vector2(enemy.vel.x*0.45,enemy.speed*0.65),minf(1.0,1.8*effective_dt))
     "boss_cruiser":
      var gy:=minf(155.0,viewport_size.y*0.23)
      if enemy.pos.y<gy:enemy.pos.y+=75.0*effective_dt
@@ -995,7 +1069,8 @@ func _process(delta: float) -> void:
   if enemy.kind == "boss":
    _boss_attack(enemy,effective_dt)
   else:
-   enemy.shoot_cd-=effective_dt
+   var rage_multiplier: float = 1.0+minf(1.0,float(enemy.get("formation_rage",0.0)))
+   enemy.shoot_cd -= effective_dt*rage_multiplier
    if enemy.shoot_cd<=0.0 and enemy.pos.y>20.0:
     var muzzle:Vector2=enemy.pos+Vector2(cos(enemy.aim),sin(enemy.aim))*(enemy.r*0.95)
     _burst(muzzle,ENEMY_TYPES[enemy.kind].color,3,95,0.14,2.2)
@@ -1003,6 +1078,12 @@ func _process(delta: float) -> void:
      enemy.shoot_cd=2.1
      for angle_offset in [-0.16,0.16]:
       _enemy_shoot(enemy,enemy.aim+angle_offset,205.0,6.0,4.0)
+    elif enemy.kind=="swarmer":
+     enemy.shoot_cd=rng.randf_range(1.4,2.0)
+     _enemy_shoot(enemy,enemy.aim,240.0,4.0,3.0)
+    elif enemy.kind=="sniper":
+     enemy.shoot_cd=rng.randf_range(3.0,3.8)
+     _enemy_shoot(enemy,enemy.aim,320.0,5.5,5.0)
     else:
      enemy.shoot_cd=rng.randf_range(2.3,3.6)
      _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0)
@@ -2264,9 +2345,22 @@ func _draw_enemy(enemy: Dictionary) -> void:
   for side in [-1.0,1.0]:
    var mount:=Vector2(r*0.10,side*r*0.58)
    draw_circle(mount,r*0.22,Color(0.11,0.06,0.18))
-   draw_arc(mount,r*0.22,0,TAU,24,col,2)
+   draw_arc(mount,r*0.22,0,TAU,col,2)
    var track:Vector2=(player-enemy.pos).normalized()
    draw_line(mount,mount+track*r*0.52,Color.WHITE,3)
+ elif enemy.kind=="swarmer":
+  var swarmer_shape:=PackedVector2Array([Vector2(0,-r*1.2),Vector2(r*0.8,r*0.5),Vector2(0,r*0.2),Vector2(-r*0.8,r*0.5)])
+  draw_colored_polygon(swarmer_shape,Color(0.15,0.05,0.25))
+  swarmer_shape.append(swarmer_shape[0])
+  draw_polyline(swarmer_shape,col,2.5,true)
+  draw_circle(Vector2(0,-r*0.2),r*0.18,Color.WHITE)
+ elif enemy.kind=="sniper":
+  var sniper_shape:=PackedVector2Array([Vector2(0,-r*1.3),Vector2(r*0.9,0),Vector2(0,r*1.1),Vector2(-r*0.9,0)])
+  draw_colored_polygon(sniper_shape,Color(0.05,0.15,0.1))
+  sniper_shape.append(sniper_shape[0])
+  draw_polyline(sniper_shape,col,2.5,true)
+  draw_line(Vector2(0,-r*1.8),Vector2(0,r*0.3),col,1.5)
+  draw_arc(Vector2(0,r*0.3),r*0.25,0,TAU,16,col,1.5)
  elif enemy.kind=="boss":
   var shape4:=PackedVector2Array([Vector2(0,-r*1.5),Vector2(r*0.45,-r*0.45),Vector2(r*1.25,r*0.6),Vector2(r*0.7,r*0.9),Vector2(0,r*0.5),Vector2(-r*0.7,r*0.9),Vector2(-r*1.25,r*0.6),Vector2(-r*0.45,-r*0.45)])
   draw_colored_polygon(shape4,Color(0.18,0.06,0.16));shape4.append(shape4[0]);draw_polyline(shape4,col,4,true)
