@@ -757,7 +757,7 @@ func _nearest_enemy() -> Variant:
  var best: Variant = null
  var best_distance := INF
  for enemy in enemies:
-  if not enemy.dead:
+  if not enemy.dead and not (enemy.kind=="boss" and enemy.boss_dying):
    var distance: float = (enemy.pos-player).length_squared()
    if distance < best_distance:
     best_distance = distance
@@ -903,7 +903,7 @@ func _process(delta: float) -> void:
     var escort_direction: Vector2 = (escort_target.pos-escort_pos).normalized()
     _add_player_bullet(escort_pos+escort_direction*10.0,escort_direction,0,true,3.2)
     wingman_fire_cd=0.38
- var living:=enemies.filter(func(enemy):return not enemy.dead)
+ var living:=enemies.filter(func(enemy):return not enemy.dead and not (enemy.kind=="boss" and enemy.boss_dying))
  for bullet in bullets:
   if bullet.homing and not living.is_empty():
    var nearest: Dictionary=living[0]
@@ -993,6 +993,7 @@ func _process(delta: float) -> void:
       bullet.pierce -= 1
      else:
       bullet.life = 0.0
+      break
      continue
     enemy.hp-=bullet.damage
     enemy.flash=0.08
@@ -1009,7 +1010,19 @@ func _process(delta: float) -> void:
     if bullet.life<=0.0:break
  for enemy in enemies:
   if enemy.dead or player.distance_to(enemy.pos)>enemy.r+15.0:continue
-  if enemy.kind == "boss" and (enemy.boss_invuln > 0.0 or enemy.boss_dying):continue
+  if enemy.kind == "boss":
+   if enemy.boss_invuln > 0.0 or enemy.boss_dying or dash_time > 0.0:
+    continue
+   if invulnerable <= 0.0:
+    if shield:
+     shield = false
+     invulnerable = 0.7
+     if sound_bank != null:sound_bank.play_sfx("powerup")
+     _shockwave(player,CYAN,85)
+     _burst(player,CYAN,20,300.0,0.45)
+    else:
+     _hurt_player()
+   continue
   if dash_time>0.0:_kill_enemy(enemy)
   elif invulnerable<=0.0:
    if shield:
@@ -1020,7 +1033,7 @@ func _process(delta: float) -> void:
     _kill_enemy(enemy)
    else:
     _hurt_player()
-    if enemy.kind!="boss":_kill_enemy(enemy,false)
+    _kill_enemy(enemy,false)
  for item in powerups:
   item.time-=dt
   item.pos+=item.vel*dt
@@ -1048,7 +1061,16 @@ func _process(delta: float) -> void:
      flash_time=0.42
      screen_shake=26.0
      for enemy in enemies:
-      if not enemy.dead:_kill_enemy(enemy,false)
+      if enemy.dead:continue
+      if enemy.kind == "boss":
+       if enemy.boss_dying or enemy.boss_invuln > 0.0:continue
+       enemy.hp -= float(enemy.max_hp)*0.25
+       if enemy.hp <= 0.0:
+        _boss_start_death(enemy)
+       else:
+        _boss_check_phase(enemy)
+      else:
+       _kill_enemy(enemy,false)
     "magnet":magnet_time=8.0
     "slow":slow_time=6.0
     "targeting":targeting_time=12.0
@@ -2092,6 +2114,8 @@ func _draw_player() -> void:
 func _draw_enemy(enemy: Dictionary) -> void:
  var spec:Dictionary=ENEMY_TYPES[enemy.kind]
  var col:Color=Color.WHITE if enemy.flash>0 else spec.color
+ if enemy.kind=="boss" and enemy.boss_dying:
+  col=Color(1.0,0.35,0.42,0.35+0.65*absf(sin(enemy.boss_death_timer*18.0)))
  var r:float=enemy.r
  var t:=Time.get_ticks_msec()/1000.0
  var hp_frac:=clampf(enemy.hp/float(maxi(1,enemy.max_hp)),0.0,1.0)
