@@ -141,6 +141,11 @@ var combo_time := 0.0
 var damage_taken_stage := 0
 var powerups_collected := 0
 var total_kills := 0
+var current_run_kills := 0
+var current_run_powerups := 0
+var current_run_damage := 0
+var previous_run_stats: Dictionary = {}
+var last_run_snapshot: Dictionary = {}
 var total_runs := 0
 var total_playtime := 0.0
 var bosses_defeated := false
@@ -440,6 +445,9 @@ func _reset_run() -> void:
  world_time = 0.0
  damage_taken_stage = 0
  powerups_collected = 0
+ current_run_kills = 0
+ current_run_powerups = 0
+ current_run_damage = 0
  flash_time = 0.0
  screen_shake = 0.0
  screen_shake_offset = Vector2.ZERO
@@ -464,6 +472,9 @@ func _reset_run() -> void:
  paused = false
 
 func _start_run(requested_stage: int = -1) -> void:
+ if not last_run_snapshot.is_empty():
+  previous_run_stats = last_run_snapshot.duplicate(true)
+  last_run_snapshot.clear()
  _reset_run()
  selected_stage = clampi(requested_stage if requested_stage > 0 else selected_stage,1,max_unlocked_stage)
  state = "play"
@@ -658,12 +669,25 @@ func _hurt_player() -> void:
  _impact(Vector2.DOWN,26.0,0.05)
  combo = 1
  damage_taken_stage += 1
+ current_run_damage += 1
  if sound_bank!=null:sound_bank.play_sfx("hurt")
  _shockwave(player,PINK,115)
  _burst(player,PINK,42,460,0.85,4.2)
  if hp <= 0:
   state = "over"
   tutorial_active = false
+  var high_score_before_run := high_score
+  last_run_snapshot = {
+   "score":score,
+   "stage":stage,
+   "subwave":subwave,
+   "kills":current_run_kills,
+   "powerups":current_run_powerups,
+   "damage":current_run_damage,
+   "elapsed":elapsed,
+   "high_score_before":high_score_before_run,
+   "new_record":score > high_score_before_run
+  }
   high_score = maxi(high_score,score)
   _gain_credits(floori(float(score)/15.0))
   _check_achievements()
@@ -680,6 +704,7 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
    if not other.dead and str(other.get("formation_id","")) == formation_id:
     other["formation_rage"] = minf(1.0,float(other.get("formation_rage",0.0))+0.25)
  total_kills += 1
+ current_run_kills += 1
  if sound_bank!=null:sound_bank.play_sfx("big_explode" if enemy.kind in ["gunship","boss"] else "explode")
  if enemy.kind == "boss":
   bosses_defeated = true
@@ -1205,6 +1230,7 @@ func _process(delta: float) -> void:
    _shockwave(player,POWERUPS[kind].color,95)
    _burst(player,POWERUPS[kind].color,28,360,0.6)
    powerups_collected+=1
+   current_run_powerups+=1
    total_powerups+=1
    match kind:
     "shield":shield=true
@@ -2035,11 +2061,101 @@ func _build_upgrades_ui() -> void:
   _ui_button(card,button_text,branch.color,58,Callable(self,"_ui_buy_upgrade").bind(key),is_max or credits<cost)
 
 
+func _run_grade() -> Dictionary:
+ var grade := "D"
+ var grade_color := Color("#B03030")
+ if score >= 30000 and current_run_damage <= 3:
+  grade = "S"
+  grade_color = Color("#FFD23F")
+ elif score >= 15000 and current_run_damage <= 5:
+  grade = "A"
+  grade_color = Color("#7DFF8E")
+ elif score >= 6000:
+  grade = "B"
+  grade_color = Color("#7DC5FF")
+ elif score >= 1500:
+  grade = "C"
+  grade_color = Color("#C8A6FF")
+ return {"grade":grade,"color":grade_color}
+
+
+func _format_delta(current: int, previous: int) -> String:
+ if previous <= 0:
+  return ""
+ var diff := current - previous
+ if diff > 0:
+  return "  ▲%s" % _fa_number(diff)
+ if diff < 0:
+  return "  ▼%s" % _fa_number(-diff)
+ return "  ="
+
+
+func _format_delta_color(current: int, previous: int) -> Color:
+ if previous <= 0:
+  return Color(0.7,0.7,0.7)
+ if current > previous:
+  return Color("#7DFF8E")
+ if current < previous:
+  return Color("#FF6E6E")
+ return Color(0.7,0.7,0.7)
+
+
+func _game_over_message() -> String:
+ var prev := previous_run_stats
+ if bool(last_run_snapshot.get("new_record",false)):
+  return _loc("رکورد جدید ثبت شد!","NEW PERSONAL RECORD!")
+ if not prev.is_empty() and stage > int(prev.get("stage",0)):
+  return _loc("این بار به مرحلهٔ دورتری رسیدی!","YOU REACHED A NEW STAGE!")
+ if current_run_damage == 0 and stage >= 2:
+  return _loc("پرواز بدون آسیب!","FLAWLESS FLIGHT!")
+ if not prev.is_empty() and score > int(prev.get("score",0)):
+  return _loc("بهتر از ران قبلی!","BETTER THAN LAST RUN!")
+ if total_runs >= 20:
+  return _loc("خلبان باتجربه؛ یک بار دیگر؟","VETERAN PILOT — ONE MORE RUN?")
+ return _loc("دوباره تلاش کن!","READY FOR ANOTHER RUN?")
+
+
 func _build_game_over_ui() -> void:
- var body:=_ui_center_modal(_loc("مأموریت ناموفق","MISSION FAILED"),_loc("امتیاز: %s   رکورد: %s" % [_fa_number(score),_fa_number(high_score)],"SCORE: %d   RECORD: %d" % [score,high_score]))
- _ui_button(body,_loc("تلاش دوباره","RETRY MISSION"),CYAN,72,Callable(self,"_ui_restart_stage"))
- _ui_button(body,_loc("فروشگاه ارتقا","UPGRADE SHOP"),PURPLE,68,Callable(self,"_ui_open_upgrades"))
- _ui_button(body,_loc("بازگشت به منو","MAIN MENU"),GOLD,68,Callable(self,"_ui_exit_to_menu"))
+ var grade_info := _run_grade()
+ var grade := str(grade_info.get("grade","D"))
+ var grade_color: Color = grade_info.get("color",Color("#B03030"))
+ var prev := previous_run_stats
+ var prev_score := int(prev.get("score",0))
+ var prev_kills := int(prev.get("kills",0))
+ var prev_powerups := int(prev.get("powerups",0))
+ var prev_damage := int(prev.get("damage",0))
+ var prev_stage := int(prev.get("stage",0))
+ var prev_time := float(prev.get("elapsed",0.0))
+ var body := _ui_center_modal(_loc("مأموریت ناموفق","MISSION FAILED"),_game_over_message())
+
+ var grade_label := Label.new()
+ grade_label.text = grade
+ grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ grade_label.add_theme_font_size_override("font_size",52)
+ grade_label.add_theme_color_override("font_color",grade_color)
+ body.add_child(grade_label)
+
+ _ui_label(body,_loc("امتیاز: %s%s" % [_fa_number(score),_format_delta(score,prev_score)],"SCORE: %d%s" % [score,_format_delta(score,prev_score)]),20,_format_delta_color(score,prev_score),true)
+ _ui_label(body,_loc("رکورد: %s" % _fa_number(high_score),"RECORD: %d" % high_score),16,GOLD,true)
+ _ui_label(body,_loc("دشمنان: %s%s" % [_fa_number(current_run_kills),_format_delta(current_run_kills,prev_kills)],"KILLS: %d%s" % [current_run_kills,_format_delta(current_run_kills,prev_kills)]),16,_format_delta_color(current_run_kills,prev_kills),true)
+ _ui_label(body,_loc("جایزه‌ها: %s%s" % [_fa_number(current_run_powerups),_format_delta(current_run_powerups,prev_powerups)],"POWER-UPS: %d%s" % [current_run_powerups,_format_delta(current_run_powerups,prev_powerups)]),16,_format_delta_color(current_run_powerups,prev_powerups),true)
+ _ui_label(body,_loc("آسیب‌ها: %s%s" % [_fa_number(current_run_damage),_format_delta(current_run_damage,prev_damage)],"DAMAGE TAKEN: %d%s" % [current_run_damage,_format_delta(current_run_damage,prev_damage)]),16,_format_delta_color(current_run_damage,prev_damage),true)
+ _ui_label(body,_loc("مرحلهٔ %s • موج %s" % [_fa_number(stage),_fa_number(subwave)],"STAGE %d • WAVE %d" % [stage,subwave]),16,Color("#D4E1F1"),true)
+ var run_minutes := floori(elapsed/60.0)
+ var run_seconds := floori(elapsed) % 60
+ _ui_label(body,_loc("زمان پرواز: %s:%s" % [_fa_number("%02d" % run_minutes),_fa_number("%02d" % run_seconds)],"FLIGHT TIME: %02d:%02d" % [run_minutes,run_seconds]),15,Color("#AFC5E3"),true)
+
+ if score < high_score and high_score > 0:
+  var gap := high_score-score
+  _ui_label(body,_loc("%s امتیاز تا رکورد" % _fa_number(gap),"%d POINTS TO BEAT THE RECORD" % gap),14,Color("#FFAA66"),true)
+ if not prev.is_empty():
+  var prev_minutes := floori(prev_time/60.0)
+  var prev_seconds := floori(prev_time) % 60
+  _ui_label(body,_loc("ران قبل: مرحلهٔ %s • %s:%s" % [_fa_number(prev_stage),_fa_number("%02d" % prev_minutes),_fa_number("%02d" % prev_seconds)],"LAST RUN: STAGE %d • %02d:%02d" % [prev_stage,prev_minutes,prev_seconds]),13,Color("#91A8C8"),true)
+
+ _ui_button(body,_loc("یک بار دیگر","RETRY"),CYAN,68,Callable(self,"_ui_restart_stage"))
+ _ui_button(body,_loc("فروشگاه ارتقا (%s CR)" % _fa_number(credits),"UPGRADE SHOP (%d CR)" % credits),PURPLE,62,Callable(self,"_ui_open_upgrades"))
+ _ui_button(body,_loc("بازگشت به منو","MAIN MENU"),GOLD,58,Callable(self,"_ui_exit_to_menu"))
 
 func _build_stage_clear_ui() -> void:
  var body:=_ui_center_modal(_loc("مرحله با موفقیت تمام شد","MISSION CLEARED"),_loc("مرحلهٔ %s با موفقیت تکمیل شد." % _fa_number(stage),"MISSION %02d SECURED." % stage))
