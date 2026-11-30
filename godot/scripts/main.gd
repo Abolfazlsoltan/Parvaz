@@ -1050,7 +1050,8 @@ func _process(delta: float) -> void:
     "formation_member":
      var leader: Variant = _find_enemy_by_uid(int(enemy.get("formation_leader_uid",-1)))
      if leader != null:
-      var formation_target: Vector2 = leader.pos+Vector2(enemy.get("formation_offset",Vector2.ZERO))
+      var formation_offset: Vector2 = enemy.get("formation_offset",Vector2.ZERO)
+      var formation_target: Vector2 = leader.pos+formation_offset
       enemy.pos += (formation_target-enemy.pos)*minf(1.0,6.0*effective_dt)
      else:
       enemy.mode = "formation_breakaway"
@@ -2345,7 +2346,7 @@ func _draw_enemy(enemy: Dictionary) -> void:
   for side in [-1.0,1.0]:
    var mount:=Vector2(r*0.10,side*r*0.58)
    draw_circle(mount,r*0.22,Color(0.11,0.06,0.18))
-   draw_arc(mount,r*0.22,0,TAU,col,2)
+   draw_arc(mount,r*0.22,0,TAU,24,col,2)
    var track:Vector2=(player-enemy.pos).normalized()
    draw_line(mount,mount+track*r*0.52,Color.WHITE,3)
  elif enemy.kind=="swarmer":
