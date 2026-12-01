@@ -1,6 +1,6 @@
 extends Node2D
-# Parvaz 1.4 — portrait air-combat campaign.
-# Same aircraft fantasy and stage structure, with a fuller campaign, working touch UI, and lighter mobile rendering.
+# Parvaz 1.7 — portrait air-combat campaign.
+# Cinematic sky, heavier combat feedback, nova strike and near-miss scoring.
 
 const BG := Color("#080B18")
 const GRID := Color("#141A32")
@@ -209,6 +209,14 @@ var steer_smoothed := Vector2.ZERO
 var stage_theme := 0
 var ground_scroll := 0.0
 var total_powerups := 0
+var clouds: Array[Dictionary] = []
+var city_blocks: Array[Dictionary] = []
+var nova_charge := 0.0
+var nova_blast := 0.0
+var nova_button: Button
+var graze_lock := 0.0
+var suppress_nova_gain := false
+var hud_font: Font
 
 func _ready() -> void:
  rng.randomize()
@@ -249,6 +257,8 @@ func _resize() -> void:
    layer.pos *= scale_factor
   for structure in background_structures:
    structure.pos *= scale_factor
+  for cloud in clouds:
+   cloud.pos *= scale_factor
   player *= scale_factor
   previous_player = player
   drag_delta *= scale_factor
@@ -333,28 +343,44 @@ func _mission_name(number: int) -> String:
  return str(pair[0]) if language == "fa" else str(pair[1])
 
 func _build_background_gradient() -> void:
- var gradient:=Gradient.new()
- gradient.colors=PackedColorArray([Color(0.035,0.063,0.145),Color(0.012,0.019,0.055)])
- gradient.offsets=PackedFloat32Array([0.0,1.0])
- background_gradient=GradientTexture2D.new()
- background_gradient.gradient=gradient
- background_gradient.width=1
- background_gradient.height=256
- background_gradient.fill_from=Vector2(0,0)
- background_gradient.fill_to=Vector2(0,1)
+ var top := Color(0.03, 0.05, 0.11)
+ var bottom := Color(0.42, 0.24, 0.13)
+ match stage_theme:
+  1:
+   top = Color(0.11, 0.24, 0.40)
+   bottom = Color(0.62, 0.46, 0.30)
+  2:
+   top = Color(0.03, 0.045, 0.07)
+   bottom = Color(0.14, 0.18, 0.24)
+  3:
+   top = Color(0.008, 0.012, 0.03)
+   bottom = Color(0.04, 0.07, 0.14)
+ var gradient := Gradient.new()
+ gradient.colors = PackedColorArray([top, bottom])
+ gradient.offsets = PackedFloat32Array([0.0, 1.0])
+ background_gradient = GradientTexture2D.new()
+ background_gradient.gradient = gradient
+ background_gradient.width = 8
+ background_gradient.height = 256
+ background_gradient.fill_from = Vector2(0, 0)
+ background_gradient.fill_to = Vector2(0, 1)
 
 func _create_stars() -> void:
  stars.clear()
  nebula_layers.clear()
  background_structures.clear()
- for i in range(72):
-  var star_size := rng.randf_range(0.45, 1.35)
-  stars.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "speed":star_size, "size":star_size})
+ clouds.clear()
+ city_blocks.clear()
+ for i in range(96):
+  var star_size := rng.randf_range(0.35, 1.7)
+  stars.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "speed":rng.randf_range(0.25, 1.5), "size":star_size, "phase":rng.randf_range(0.0, TAU)})
  var nebula_colors: Array[Color] = [Color("#12304E"), Color("#1A3048"), Color("#102838"), Color("#243044")]
  for i in range(4):
-  nebula_layers.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "radius":rng.randf_range(80.0, 170.0), "color":nebula_colors[i], "speed":rng.randf_range(10.0, 22.0)})
- for i in range(4):
-  background_structures.append({"pos":Vector2(rng.randf_range(30, maxf(60.0, viewport_size.x - 30)), rng.randf_range(30, maxf(80.0, viewport_size.y - 30))), "size":rng.randf_range(46.0, 110.0)})
+  nebula_layers.append({"pos":Vector2(rng.randf_range(0, viewport_size.x), rng.randf_range(0, viewport_size.y)), "radius":rng.randf_range(120.0, 230.0), "color":nebula_colors[i], "speed":rng.randf_range(6.0, 16.0)})
+ for i in range(8):
+  clouds.append({"pos":Vector2(rng.randf_range(-30.0, viewport_size.x), rng.randf_range(0.0, viewport_size.y)), "w":rng.randf_range(110.0, 240.0), "h":rng.randf_range(16.0, 38.0), "speed":rng.randf_range(14.0, 40.0), "drift":rng.randf_range(-6.0, 6.0), "alpha":rng.randf_range(0.045, 0.12), "shade":rng.randf_range(0.72, 1.0)})
+ for i in range(20):
+  city_blocks.append({"x":rng.randf_range(0.0, maxf(1.0, viewport_size.x)), "w":rng.randf_range(14.0, 40.0), "h":rng.randf_range(28.0, 128.0), "windows":rng.randi_range(2, 5)})
 
 func _ship() -> Dictionary:
  var base: Dictionary = SHIPS[0]
@@ -522,6 +548,10 @@ func _reset_run() -> void:
  shockwaves.clear()
  popups.clear()
  powerups.clear()
+ nova_charge = 0.0
+ nova_blast = 0.0
+ graze_lock = 0.0
+ suppress_nova_gain = false
  stage = 1
  subwave = 1
  total_subwaves = 3
@@ -548,6 +578,7 @@ func _start_run(requested_stage: int = -1) -> void:
 func _start_stage(number: int) -> void:
  stage = number
  stage_theme = int(_mission_data(number).get("theme",(number - 1) % 4))
+ _build_background_gradient()
  subwave = 1
  total_subwaves = 4 if _mission_boss(number) else 3
  wave_spawned = false
@@ -703,14 +734,18 @@ func _shockwave(pos: Vector2,color: Color,max_radius: float=95.0) -> void:
  shockwaves.append({"pos":pos,"radius":10.0,"max_radius":max_radius,"color":color,"time":0.36,"max":0.36})
 
 func _burst(pos: Vector2,color: Color,count: int=18,speed: float=300.0,life: float=0.6,size: float=3.2) -> void:
- count = mini(count,14)
- size *= 0.9
+ count = mini(count, 28)
  for i in range(count):
-  var angle := rng.randf_range(0.0,TAU)
-  var spd := rng.randf_range(0.25,1.0)*speed
-  particles.append({"pos":pos,"vel":Vector2(cos(angle),sin(angle))*spd,"life":rng.randf_range(0.3,0.9)*life,"max":life,"color":color,"size":rng.randf_range(1.4,size)})
- if particles.size() > 120:
-  particles = particles.slice(particles.size()-120)
+  var angle := rng.randf_range(0.0, TAU)
+  var spd := rng.randf_range(0.25, 1.0) * speed
+  var hot := Color.WHITE if i % 5 == 0 else color
+  particles.append({"pos":pos, "vel":Vector2(cos(angle), sin(angle)) * spd, "life":rng.randf_range(0.25, 0.85) * life, "max":life, "color":hot, "size":rng.randf_range(1.6, size)})
+ var smoke := mini(6, maxi(2, count / 6))
+ for i in range(smoke):
+  var angle2 := rng.randf_range(0.0, TAU)
+  particles.append({"pos":pos, "vel":Vector2(cos(angle2), sin(angle2)) * rng.randf_range(18.0, 70.0) + Vector2(0, -30), "life":rng.randf_range(0.45, 0.9), "max":0.9, "color":Color(0.25, 0.27, 0.32, 0.85), "size":rng.randf_range(4.5, 8.5)})
+ if particles.size() > 220:
+  particles = particles.slice(particles.size() - 220)
 
 func _trigger_dash() -> void:
  if dash_cooldown>0.0 or dash_time>0.0:
@@ -795,6 +830,8 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  score += points
  _gain_credits(maxi(2,floori(float(points)/25.0)))
  _popup(enemy.pos,"+%d" % points,color)
+ if not suppress_nova_gain:
+  nova_charge = minf(100.0, nova_charge + (18.0 if enemy.kind == "boss" else 7.0) + float(mini(combo, 8)) * 0.5)
  if allow_drop and rng.randf() < (0.45 if enemy.kind=="gunship" else 0.13):
   _spawn_powerup(enemy.pos)
  if enemy.kind == "boss":
@@ -943,7 +980,7 @@ func _draw_boss_hp_bar() -> void:
  for marker in [0.33,0.66]:
   var marker_x: float = bar_x+bar_width*marker
   draw_line(Vector2(marker_x,bar_y-4.0),Vector2(marker_x,bar_y+bar_height+4.0),Color.WHITE,2.0)
- var font: Font = ThemeDB.fallback_font
+ var font: Font = hud_font if hud_font != null else ThemeDB.fallback_font
  var phase_label := _loc("فرمانده • فاز %s/۳" % _fa_number(boss.boss_phase),"DREADNOUGHT • PHASE %d/3" % boss.boss_phase)
  draw_string(font,Vector2(bar_x,bar_y-9.0),phase_label,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color(1.0,0.72,0.8))
  if boss.boss_telegraph > 0.0:
@@ -1055,6 +1092,11 @@ func _process(delta: float) -> void:
  _refresh_ui()
  if is_instance_valid(dash_ui_button):
   dash_ui_button.text=_loc("شتاب\nآماده" if dash_cooldown<=0.01 else "شارژ\n%s" % _fa_decimal(dash_cooldown),"DASH\nREADY" if dash_cooldown<=0.01 else "RECHARGE\n%.1fs" % dash_cooldown)
+ if is_instance_valid(nova_button):
+  var nova_ready := nova_charge>=99.5
+  nova_button.disabled=not nova_ready
+  nova_button.mouse_filter=Control.MOUSE_FILTER_STOP if nova_ready else Control.MOUSE_FILTER_IGNORE
+  nova_button.text=_loc("نوا\nآماده" if nova_ready else "نوا\n%s" % _fa_number(int(nova_charge)),"NOVA\nREADY" if nova_ready else "NOVA\n%d" % int(nova_charge))
  var frame_dt := minf(delta,0.033)
  var dt := frame_dt
  # Hit-stop uses unscaled frame time so its timer can always expire.
@@ -1067,12 +1109,16 @@ func _process(delta: float) -> void:
   time_punch = maxf(0.0,time_punch-delta)
   dt *= 0.35
  chromatic_aberration = maxf(0.0,chromatic_aberration-delta*6.0)
+ nova_blast = maxf(0.0, nova_blast-delta)
  touch_ripple_time=maxf(0.0,touch_ripple_time-dt)
  ground_scroll += 42.0 * dt
  for star in stars:
   star.pos.y = fposmod(star.pos.y+28.0*star.speed*dt,viewport_size.y)
  for layer in nebula_layers:
   layer.pos.y = fposmod(layer.pos.y+layer.speed*dt, viewport_size.y+layer.radius)
+ for cloud in clouds:
+  cloud.pos.y = fposmod(cloud.pos.y+float(cloud.speed)*dt, viewport_size.y+float(cloud.h))
+  cloud.pos.x = fposmod(cloud.pos.x+float(cloud.drift)*dt, viewport_size.x+float(cloud.w))
  if state=="stage_clear":
   flash_time=maxf(0.0,flash_time-dt)
   screen_shake=maxf(0.0,screen_shake-44.0*dt)
@@ -1105,7 +1151,9 @@ func _process(delta: float) -> void:
   movement=Vector2.ZERO
  elif movement.length()>220.0:
   movement=movement.normalized()*220.0
- player+=movement
+ var follow := 22.0*dt if movement.length_squared()>1.0 else 12.0*dt
+ steer_smoothed = steer_smoothed.lerp(movement, minf(1.0, follow))
+ player += steer_smoothed
  var keyboard:=Vector2(int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
  if keyboard.length()>0:
   player+=keyboard.normalized()*480.0*dt
@@ -1125,6 +1173,9 @@ func _process(delta: float) -> void:
  var target_bank:=clampf(velocity.x/320.0,-1.0,1.0)
  bank+=(target_bank-bank)*minf(1.0,10.0*dt)
  muzzle_flash_time=maxf(0.0,muzzle_flash_time-dt)
+ if rng.randf()<0.22:
+  var exhaust := Vector2(cos(aim_angle),sin(aim_angle))
+  particles.append({"pos":player-exhaust*float(_ship().size)*0.85,"vel":-exhaust*rng.randf_range(30.0,80.0),"life":0.22,"max":0.22,"color":_ship().primary,"size":rng.randf_range(2.0,3.6)})
  var target: Variant = _nearest_enemy()
  if target!=null:
   desired_angle=(target.pos-player).angle()
@@ -1135,6 +1186,7 @@ func _process(delta: float) -> void:
   trail.time-=dt
  trails=trails.filter(func(item):return item.time>0)
  dash_cooldown=maxf(0.0,dash_cooldown-dt)
+ graze_lock=maxf(0.0,graze_lock-dt)
  invulnerable=maxf(0.0,invulnerable-dt)
  overdrive_time=maxf(0.0,overdrive_time-dt)
  magnet_time=maxf(0.0,magnet_time-dt)
@@ -1443,11 +1495,13 @@ func _process(delta: float) -> void:
  for popup in popups:
   popup.time-=dt
   popup.pos.y-=38.0*dt
+ for bullet in enemy_bullets:
+  _try_graze(bullet)
  bullets=bullets.filter(func(item):return item.life>0 and item.pos.x>-70 and item.pos.x<viewport_size.x+70 and item.pos.y>-70 and item.pos.y<viewport_size.y+70)
  enemy_bullets=enemy_bullets.filter(func(item):return item.life>0 and item.pos.x>-70 and item.pos.x<viewport_size.x+70 and item.pos.y>-70 and item.pos.y<viewport_size.y+70)
  enemies=enemies.filter(func(item):return not item.dead)
  particles=particles.filter(func(item):return item.life>0)
- if particles.size()>120:particles=particles.slice(particles.size()-120)
+ if particles.size()>220:particles=particles.slice(particles.size()-220)
  shockwaves=shockwaves.filter(func(item):return item.time>0)
  popups=popups.filter(func(item):return item.time>0)
  powerups=powerups.filter(func(item):return item.time>0 and item.pos.y<viewport_size.y+50)
@@ -1528,6 +1582,9 @@ func _unhandled_input(event: InputEvent) -> void:
    return
   if event.keycode==KEY_SPACE and state=="play" and not paused and not tutorial_active:
    dash_requested=true
+   return
+  if event.keycode==KEY_F and state=="play" and not paused and not tutorial_active:
+   _trigger_nova()
    return
  if state!="play" or paused or tutorial_active:
   return
@@ -1621,7 +1678,10 @@ func _setup_ui() -> void:
  ui_root.mouse_filter=Control.MOUSE_FILTER_PASS
  ui_layer.add_child(ui_root)
  ui_theme=Theme.new()
- ui_theme.default_font=ThemeDB.fallback_font
+ var sys_font:=SystemFont.new()
+ sys_font.font_names=PackedStringArray(["Noto Naskh Arabic","Noto Sans Arabic","Noto Sans","DejaVu Sans","sans-serif"])
+ ui_theme.default_font=sys_font
+ hud_font=sys_font
  ui_theme.default_font_size=22
  ui_root.theme=ui_theme
  _set_ui_direction()
@@ -1642,6 +1702,7 @@ func _refresh_ui(force: bool=false) -> void:
   ui_root.remove_child(child)
   child.queue_free()
  dash_ui_button=null
+ nova_button=null
  _set_ui_direction()
  match state:
   "menu":_build_menu_ui()
@@ -1816,7 +1877,7 @@ func _build_menu_ui() -> void:
  content.add_theme_constant_override("separation", 10)
  inner.add_child(content)
  _ui_label(content, "پرواز", 36, CYAN, true)
- _ui_label(content, _loc("نبرد هوایی  •  %s مرحله" % _fa_number(CAMPAIGN_STAGE_COUNT), "AIR COMBAT  •  %d MISSIONS" % CAMPAIGN_STAGE_COUNT), 16, Color("#B7C9DE"), true)
+ _ui_label(content, _loc("نبرد هوایی واقعی  •  %s مأموریت" % _fa_number(CAMPAIGN_STAGE_COUNT), "REAL SKY COMBAT  •  %d MISSIONS" % CAMPAIGN_STAGE_COUNT), 16, Color("#B7C9DE"), true)
  _ui_label(content, _loc("جنگنده: ", "FIGHTER: ") + str(_ship().name) + "  •  " + _mission_name(selected_stage), 16, _ship().primary, true)
  _ui_button(content, _loc("ادامهٔ پرواز", "CONTINUE"), GREEN, 74, Callable(self, "_ui_start_stage").bind(selected_stage))
  _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages"))
@@ -2147,7 +2208,9 @@ func _build_help_ui() -> void:
   [_loc("جایزه‌ها","POWER CORES"),_loc("هسته‌های جایزه، سپر، تعمیر و قابلیت‌های موقت می‌دهند.","COLLECT CORES FOR SHIELDS, REPAIRS AND TEMPORARY POWERS.")],
   [_loc("هدف‌گیری هوشمند","SMART TARGETING"),_loc("برای مدتی شلیک‌ها مسیر خود را به سمت هدف اصلاح می‌کنند.","PROJECTILES HOME TOWARD TARGETS FOR A SHORT TIME.")],
   [_loc("جنگندهٔ کمکی","WINGMAN"),_loc("یک جنگندهٔ کوچک کنار شما پرواز می‌کند و خودکار پشتیبانی می‌کند.","A SMALL SUPPORT FIGHTER JOINS AND ATTACKS AUTOMATICALLY.")],
-  [_loc("کمپین","CAMPAIGN"),_loc("دوازده مرحله به ترتیب باز می‌شود. اعتبار هم می‌تواند جنگندهٔ قفل‌شده را بخرد.","TWELVE MISSIONS UNLOCK IN ORDER. CREDITS CAN ALSO BUY A LOCKED FIGHTER.")]
+  [_loc("کمپین","CAMPAIGN"),_loc("دوازده مرحله به ترتیب باز می‌شود. اعتبار هم می‌تواند جنگندهٔ قفل‌شده را بخرد.","TWELVE MISSIONS UNLOCK IN ORDER. CREDITS CAN ALSO BUY A LOCKED FIGHTER.")],
+  [_loc("ضربهٔ نوا","NOVA STRIKE"),_loc("با نابود کردن دشمن و رد شدن از کنار گلوله، نوار نوا پر می‌شود. ضربهٔ آماده‌اش میدان را می‌سوزاند.","KILLS AND NEAR MISSES FILL THE NOVA METER. A READY STRIKE BURNS THE FIELD.")],
+  [_loc("نزدیک‌زدن","NEAR MISS"),_loc("اگر گلولهٔ دشمن از کنار بدنه رد شود و نخورد، امتیاز اضافه می‌گیرید.","A SHOT THAT PASSES CLOSE WITHOUT HITTING GRANTS BONUS SCORE.")]
  ]
  for item in items:
   var card:=_ui_card(content,Color("#345C83"))
@@ -2206,6 +2269,18 @@ func _build_game_controls_ui() -> void:
  dash_ui_button.add_theme_stylebox_override("normal",_ui_style(CYAN,Color("#0D2741"),64))
  dash_ui_button.add_theme_stylebox_override("hover",_ui_style(Color.WHITE,Color("#16405D"),64))
  dash_ui_button.add_theme_stylebox_override("pressed",_ui_style(GOLD,Color("#09172B"),64))
+ nova_button=_ui_button(ui_root,_loc("نوا","NOVA"),GOLD,108,Callable(self,"_trigger_nova"))
+ nova_button.name="NovaButton"
+ nova_button.position=Vector2(16.0,viewport_size.y-158.0-safe_bottom)
+ nova_button.size=Vector2(108.0,108.0)
+ nova_button.custom_minimum_size=Vector2(108.0,108.0)
+ nova_button.disabled=true
+ nova_button.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ nova_button.add_theme_font_size_override("font_size",18)
+ nova_button.add_theme_stylebox_override("normal",_ui_style(GOLD,Color("#24180A"),54))
+ nova_button.add_theme_stylebox_override("hover",_ui_style(Color.WHITE,Color("#3A2A10"),54))
+ nova_button.add_theme_stylebox_override("pressed",_ui_style(CYAN,Color("#102033"),54))
+ nova_button.add_theme_stylebox_override("disabled",_ui_style(Color("#5C5346"),Color("#141820"),54))
 
 func _ui_request_dash() -> void:
  if state=="play" and not paused and dash_cooldown<=0.0:
@@ -2247,7 +2322,7 @@ func _ui_center_modal(title: String,subtitle: String) -> VBoxContainer:
  return body
 
 func _build_tutorial_overlay_ui() -> void:
- var body:=_ui_center_modal(_loc("آموزش کوتاه","QUICK TUTORIAL"),_loc("برای حرکت، صفحه را بکشید. شلیک خودکار است. برای شتاب از دکمهٔ گرد پایین استفاده کنید.","DRAG TO STEER. FIRE IS AUTOMATIC. TAP THE ROUND DASH BUTTON TO BURST FORWARD."))
+ var body:=_ui_center_modal(_loc("آموزش کوتاه","QUICK TUTORIAL"),_loc("صفحه را بکشید تا جنگنده بلغزد. شلیک خودکار است. شتاب گوشهٔ راست است و وقتی نوار نوا پر شد، ضربهٔ نوا را بزنید.","DRAG TO STEER. FIRE IS AUTOMATIC. DASH IS ON THE RIGHT. WHEN THE NOVA METER IS FULL, TAP NOVA."))
  _ui_button(body,_loc("شروع بازی","LET'S FLY"),GREEN,72,Callable(self,"_ui_finish_tutorial"))
 
 func _ui_finish_tutorial() -> void:
@@ -2470,25 +2545,15 @@ func _draw() -> void:
  draw_rect(Rect2(Vector2.ZERO,size),Color(_theme_color(),0.10))
  for layer in nebula_layers:
   draw_set_transform(layer.pos,0,Vector2(layer.radius,layer.radius*0.42))
-  draw_circle(Vector2.ZERO,1.0,Color(layer.color,0.16))
+  draw_circle(Vector2.ZERO,1.0,Color(layer.color,0.07))
   draw_set_transform(Vector2.ZERO)
- _draw_horizon(size)
- for structure in background_structures:
-  var p:Vector2=structure.pos
-  var side:float=structure.size
-  var rect:=Rect2(p.x-side*0.5,p.y-side*0.35,side,side*0.7)
-  draw_rect(rect,Color(0.02,0.035,0.075,0.45),false,1)
-  draw_line(rect.position,rect.position+rect.size,Color(0.02,0.035,0.075,0.55),1)
- var grid_step:=66.0
- for x in range(0,ceili(size.x/grid_step)+1):
-  var gx:=x*grid_step
-  draw_line(Vector2(gx,0),Vector2(gx,size.y),Color("#0D111F"),1)
- for y in range(0,ceili(size.y/grid_step)+1):
-  var gy:=y*grid_step
-  draw_line(Vector2(0,gy),Vector2(size.x,gy),Color("#0D111F"),1)
+ var sky_time := Time.get_ticks_msec()/1000.0
  for star in stars:
-  var brightness:float=0.33+0.57*star.size
-  draw_circle(star.pos,maxf(1.0,star.size*1.5),Color(brightness,brightness,minf(1.0,brightness+0.06),0.78))
+  var phase := float(star.get("phase",0.0))
+  var tw := 0.42+0.58*absf(sin(sky_time*(0.7+float(star.size))+phase))
+  var brightness:float=(0.32+0.62*float(star.size))*tw
+  draw_circle(star.pos,maxf(0.7,float(star.size)*tw*1.25),Color(brightness,brightness,minf(1.0,brightness+0.1),0.82))
+ _draw_horizon(size)
  if state=="menu":
   _draw_showcase_ship(size)
  if state=="play" or state=="over" or state=="stage_clear":
@@ -2511,36 +2576,173 @@ func _draw() -> void:
   draw_set_transform(Vector2(-ca_offset,0),0,Vector2.ONE)
   draw_rect(Rect2(0,0,size.x,size.y),Color(0,0,1,0.06*chromatic_aberration))
   draw_set_transform(Vector2.ZERO)
+ _draw_vignette(size)
  if state=="play":
   _draw_hud(size)
   _draw_boss_hp_bar()
- if flash_time>0.0:draw_rect(Rect2(Vector2.ZERO,size),Color(1,1,1,flash_time*0.4))
+ if flash_time>0.0:draw_rect(Rect2(Vector2.ZERO,size),Color(1,1,1,flash_time*0.35))
 
+
+func _try_graze(bullet: Dictionary) -> void:
+ if graze_lock > 0.0 or invulnerable > 0.0 or hp <= 0:
+  return
+ if bool(bullet.get("grazed", false)) or float(bullet.get("life", 0.0)) <= 0.0:
+  return
+ if float(bullet.get("telegraph", 0.0)) > 0.0:
+  return
+ var radius := float(bullet.get("radius", 5.0))
+ var dist := player.distance_to(bullet.pos)
+ if dist < radius + 36.0 and dist > radius + 13.0:
+  bullet["grazed"] = true
+  graze_lock = 0.32
+  var bonus := 20 * combo
+  score += bonus
+  nova_charge = minf(100.0, nova_charge + 4.0)
+  _popup(player + Vector2(16, -26), _loc("نزدیک +%s" % _fa_number(bonus), "NEAR +%d" % bonus), CYAN)
+
+func _trigger_nova() -> void:
+ if state != "play" or paused or tutorial_active or nova_charge < 99.5 or nova_blast > 0.05:
+  return
+ suppress_nova_gain = true
+ nova_charge = 0.0
+ nova_blast = 0.62
+ flash_time = maxf(flash_time, 0.26)
+ screen_shake = maxf(screen_shake, 16.0)
+ chromatic_aberration = maxf(chromatic_aberration, 0.65)
+ time_punch = maxf(time_punch, 0.18)
+ enemy_bullets.clear()
+ if sound_bank != null:
+  sound_bank.play_sfx("big_explode")
+ _shockwave(player, GOLD, 260.0)
+ _burst(player, Color(1.0, 0.92, 0.55), 34, 540.0, 0.7, 5.0)
+ for enemy in enemies:
+  if enemy.dead:
+   continue
+  if enemy.kind == "boss":
+   if enemy.boss_dying or enemy.boss_invuln > 0.0:
+    continue
+   enemy.hp -= float(enemy.max_hp) * 0.22
+   enemy.flash = 0.16
+   _burst(enemy.pos, GOLD, 16, 320.0, 0.45, 3.4)
+   if enemy.hp <= 0.0:
+    _boss_start_death(enemy)
+   else:
+    _boss_check_phase(enemy)
+  else:
+   _kill_enemy(enemy, false)
+ suppress_nova_gain = false
+ nova_charge = 0.0
+ _popup(player + Vector2(0, -46), _loc("ضربهٔ نوا", "NOVA STRIKE"), GOLD)
 
 func _draw_horizon(size: Vector2) -> void:
- var horizon := size.y * (0.70 if state == "menu" else 0.64)
  var tint := _theme_color()
- draw_rect(Rect2(0, horizon, size.x, size.y - horizon), Color(tint.r * 0.25, tint.g * 0.28, tint.b * 0.32, 0.28))
- var span := fposmod(ground_scroll, 36.0)
- var y := horizon + 16.0 - fposmod(ground_scroll * 0.35, 26.0)
- while y < size.y:
-  draw_line(Vector2(0, y), Vector2(size.x, y), Color(tint, 0.08), 1.0)
-  y += 26.0
- var ridge := PackedVector2Array()
- ridge.append(Vector2(0, size.y))
- var base := size.y * 0.82
- var x := -span
- while x <= size.x + 36.0:
-  ridge.append(Vector2(x, base + sin(x * 0.018 + float(stage_theme)) * 16.0 + cos(x * 0.006) * 10.0))
-  x += 32.0
- ridge.append(Vector2(size.x, size.y))
- draw_colored_polygon(ridge, Color(0.015, 0.03, 0.055, 0.72))
- if stage_theme == 2 and (state == "play" or state == "menu"):
-  for i in range(14):
-   var rx := fposmod(float(i) * 41.0 + ground_scroll * 1.7, size.x)
-   var ry := fposmod(float(i) * 67.0 + ground_scroll * 4.2, size.y)
-   draw_line(Vector2(rx, ry), Vector2(rx - 5.0, ry + 14.0), Color(0.8, 0.9, 1.0, 0.22), 1.0)
+ var horizon := size.y * (0.62 if state == "menu" else 0.58)
+ draw_rect(Rect2(0, horizon - 40.0, size.x, 86.0), Color(tint.r, tint.g, tint.b, 0.14))
+ var sun := Vector2(size.x * (0.74 if stage_theme != 2 else 0.5), horizon - (86.0 if stage_theme != 2 else 16.0))
+ if stage_theme != 2:
+  var sun_col := Color(1.0, 0.86, 0.55) if stage_theme != 3 else Color(0.82, 0.88, 1.0)
+  draw_circle(sun, 78.0, Color(sun_col, 0.08))
+  draw_circle(sun, 40.0, Color(sun_col, 0.14))
+  draw_circle(sun, 16.0 if stage_theme != 3 else 10.0, Color(sun_col, 0.9))
+ for cloud in clouds:
+  var cp: Vector2 = cloud.pos
+  var shade := float(cloud.shade)
+  var alpha := float(cloud.alpha)
+  var col := Color(0.78 * shade, 0.84 * shade, 0.92 * shade, alpha)
+  if stage_theme == 0:
+   col = Color(1.0, 0.74 * shade, 0.5 * shade, alpha + 0.02)
+  elif stage_theme == 2:
+   col = Color(0.62, 0.66, 0.72, alpha + 0.04)
+  elif stage_theme == 3:
+   col = Color(0.42, 0.5, 0.66, alpha)
+  draw_set_transform(cp, 0.0, Vector2(float(cloud.w), float(cloud.h)))
+  draw_circle(Vector2.ZERO, 1.0, col)
+  draw_circle(Vector2(0.38, 0.12), 0.7, col)
+  draw_circle(Vector2(-0.36, 0.18), 0.62, col)
+  draw_set_transform(Vector2.ZERO)
+ var far := PackedVector2Array()
+ far.append(Vector2(0, size.y))
+ var far_base := horizon + 16.0
+ var x := -40.0
+ while x <= size.x + 40.0:
+  var wave := sin(x * 0.01 + float(stage_theme)) * 22.0 + cos(x * 0.004) * 12.0
+  far.append(Vector2(x, far_base + wave))
+  x += 28.0
+ far.append(Vector2(size.x, size.y))
+ draw_colored_polygon(far, Color(tint.r * 0.32, tint.g * 0.38, tint.b * 0.5, 0.5))
+ var near := PackedVector2Array()
+ near.append(Vector2(0, size.y))
+ var near_base := size.y * 0.8
+ var span := fposmod(ground_scroll, 48.0)
+ x = -span
+ while x <= size.x + 48.0:
+  var nwave := sin(x * 0.021 + 1.3) * 10.0
+  near.append(Vector2(x, near_base + nwave))
+  x += 24.0
+ near.append(Vector2(size.x, size.y))
+ draw_colored_polygon(near, Color(0.01, 0.018, 0.035, 0.9))
+ if stage_theme != 1:
+  var ground_y := size.y * 0.86
+  for block in city_blocks:
+   var bx := fposmod(float(block.x) - ground_scroll * (1.2 if stage_theme == 3 else 0.55), size.x + 60.0) - 30.0
+   var bw := float(block.w)
+   var bh := float(block.h) * (1.05 if stage_theme == 3 else 0.62)
+   var rect := Rect2(bx, ground_y - bh, bw, bh)
+   draw_rect(rect, Color(0.012, 0.018, 0.03, 0.94))
+   if stage_theme == 0 or stage_theme == 3:
+    for wy in range(int(block.windows)):
+     var lit := sin(float(block.x) * 0.05 + float(wy) * 1.7 + world_time * 0.7) > 0.05
+     if lit:
+      var wc := Color(1.0, 0.82, 0.45, 0.8) if stage_theme == 0 else Color(0.62, 0.86, 1.0, 0.72)
+      draw_rect(Rect2(rect.position.x + 4.0, rect.position.y + 6.0 + wy * 11.0, 3.0, 4.0), wc)
+ var vanish := Vector2(size.x * 0.5, horizon + 6.0)
+ for i in range(7):
+  var ground_x := size.x * (0.08 + float(i) * 0.14)
+  draw_line(vanish, Vector2(ground_x, size.y), Color(1, 1, 1, 0.035), 1.0)
+ if stage_theme == 2:
+  var rain_t := Time.get_ticks_msec() / 1000.0
+  for i in range(26):
+   var rx := fposmod(float(i) * 41.0 + ground_scroll * 1.4, size.x)
+   var ry := fposmod(float(i) * 67.0 + ground_scroll * 5.5 + rain_t * 90.0, size.y)
+   draw_line(Vector2(rx, ry), Vector2(rx - 3.0, ry + 14.0), Color(0.75, 0.86, 1.0, 0.16), 1.0)
 
+func _draw_speed_lines() -> void:
+ if dash_time <= 0.0:
+  return
+ var dir := dash_direction.normalized() if dash_direction.length_squared() > 0.01 else Vector2.UP
+ var perp := Vector2(-dir.y, dir.x)
+ var t := Time.get_ticks_msec() / 1000.0
+ for i in range(12):
+  var slide := fposmod(t * 6.0 + float(i) * 0.37, 1.0)
+  var lateral := sin(float(i) * 1.7) * 96.0
+  var origin := player + perp * lateral - dir * (24.0 + slide * 150.0)
+  draw_line(origin, origin - dir * (26.0 + float(i % 3) * 12.0), Color(0.82, 0.95, 1.0, 0.2), 1.4)
+
+func _draw_incoming() -> void:
+ var y := safe_top + 136.0
+ for enemy in enemies:
+  if enemy.dead or float(enemy.pos.y) > 4.0:
+   continue
+  var x := clampf(float(enemy.pos.x), 22.0, viewport_size.x - 22.0)
+  var col: Color = ENEMY_TYPES[enemy.kind].color
+  draw_colored_polygon(PackedVector2Array([Vector2(x, y + 12.0), Vector2(x - 8.0, y), Vector2(x + 8.0, y)]), col)
+
+func _draw_nova_beam() -> void:
+ if nova_blast <= 0.0:
+  return
+ var aim := Vector2(cos(aim_angle), sin(aim_angle))
+ var length := maxf(viewport_size.x, viewport_size.y) * 1.25
+ var width := 18.0 + nova_blast * 46.0
+ var alpha := clampf(nova_blast / 0.62, 0.0, 1.0)
+ draw_line(player, player + aim * length, Color(1.0, 0.86, 0.4, 0.16 * alpha), width)
+ draw_line(player, player + aim * length, Color(1, 1, 1, 0.55 * alpha), maxf(2.0, width * 0.22))
+ draw_circle(player, 34.0 * alpha, Color(1.0, 0.95, 0.75, 0.22 * alpha))
+
+func _draw_vignette(size: Vector2) -> void:
+ draw_rect(Rect2(0, 0, size.x, 22.0), Color(0, 0, 0, 0.18))
+ draw_rect(Rect2(0, size.y - 28.0, size.x, 28.0), Color(0, 0, 0, 0.16))
+ draw_rect(Rect2(0, 0, 10.0, size.y), Color(0, 0, 0, 0.12))
+ draw_rect(Rect2(size.x - 10.0, 0, 10.0, size.y), Color(0, 0, 0, 0.12))
 func _draw_showcase_ship(size: Vector2) -> void:
  var saved_player := player
  var saved_aim := aim_angle
@@ -2664,19 +2866,25 @@ func _draw_stage_clear(size: Vector2) -> void:
 
 func _draw_game() -> void:
  var pcol:Color=_ship().primary
- for trail in trails:
-  var alpha: float = 0.24*trail.time/trail.max
-  draw_circle(trail.pos,11.0*trail.time/trail.max,Color(pcol,alpha))
+ var trail_from := player
+ for i in range(trails.size()-1,-1,-1):
+  var trail: Dictionary = trails[i]
+  var alpha: float = 0.4*float(trail.time)/float(trail.max)
+  var width := (10.0 if trail.get("dash", false) else 5.5)*float(trail.time)/float(trail.max)
+  draw_line(trail_from, trail.pos, Color(pcol, alpha), maxf(1.2, width))
+  trail_from = trail.pos
  for wave in shockwaves:
   draw_arc(wave.pos,wave.radius,0,TAU,40,Color(wave.color,wave.time/wave.max),3)
  for bullet in bullets:
-  var tail: Vector2 = bullet.pos-bullet.dir*22.0
-  draw_line(bullet.pos,tail,bullet.color,3)
-  draw_line(bullet.pos,tail,Color(1,1,1,0.9),1)
-  draw_circle(bullet.pos,6.5,Color(bullet.color,0.20))
+  var tail: Vector2 = bullet.pos-bullet.dir*30.0
+  draw_line(tail,bullet.pos,Color(bullet.color,0.28),8.0)
+  draw_line(tail,bullet.pos,bullet.color,3.1)
+  draw_line(bullet.pos-bullet.dir*12.0,bullet.pos,Color(1,1,1,0.95),1.6)
+  draw_circle(bullet.pos,2.6,Color(1,1,1,0.95))
  for bullet in enemy_bullets:
   var bullet_kind: String = str(bullet.get("kind","straight"))
   var bullet_color: Color = bullet.get("color",PINK)
+  draw_circle(bullet.pos,float(bullet.radius)*2.3,Color(bullet_color,0.16))
   if bullet_kind == "laser":
    if float(bullet.get("telegraph",0.0)) > 0.0:
     var warning_dir: Vector2 = bullet.get("telegraph_dir",Vector2.DOWN)
@@ -2727,6 +2935,9 @@ func _draw_game() -> void:
   draw_circle(player,46.0,Color(pcol,0.08))
   _draw_wingman()
   _draw_player()
+  _draw_speed_lines()
+  _draw_nova_beam()
+ _draw_incoming()
 
 func _draw_player() -> void:
  var cfg:=_ship()
@@ -2744,16 +2955,21 @@ func _draw_player() -> void:
  var engines: Array[float]=[-r*0.28,r*0.28]
  if cfg.id=="titan":engines=[-r*0.38,0.0,r*0.38]
  for side in engines:
-  var flame_len:=r*1.15*flicker*thrust*(1.25 if dash_time>0 else 1.0)
-  var flame:=PackedVector2Array([Vector2(-r*0.72,side-r*0.14),Vector2(-r*0.72-flame_len,side),Vector2(-r*0.72,side+r*0.14)])
-  draw_colored_polygon(flame,primary)
-  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.74,side-r*0.07),Vector2(-r*0.74-flame_len*0.52,side),Vector2(-r*0.74,side+r*0.07)]),Color.WHITE)
+  var flame_len:=r*(1.35 if dash_time>0 else 1.05)*flicker*thrust
+  draw_circle(Vector2(-r*0.78,side),r*0.22,Color(1.0,0.55,0.18,0.28*thrust))
+  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.7,side-r*0.2),Vector2(-r*0.7-flame_len,side),Vector2(-r*0.7,side+r*0.2)]),Color(1.0,0.42,0.12,0.9))
+  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.72,side-r*0.12),Vector2(-r*0.72-flame_len*0.72,side),Vector2(-r*0.72,side+r*0.12)]),primary)
+  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.74,side-r*0.05),Vector2(-r*0.74-flame_len*0.4,side),Vector2(-r*0.74,side+r*0.05)]),Color(1,0.97,0.9))
  # Main airframe silhouette and swept wings.
  var hull:=PackedVector2Array([Vector2(0,-r*1.35),Vector2(r*0.24,-r*0.48),Vector2(r*1.05,r*0.22),Vector2(r*0.86,r*0.52),Vector2(r*0.30,r*0.35),Vector2(0,r*0.78),Vector2(-r*0.30,r*0.35),Vector2(-r*0.86,r*0.52),Vector2(-r*1.05,r*0.22),Vector2(-r*0.24,-r*0.48)])
  draw_colored_polygon(hull,secondary)
  var hull_outline:=hull.duplicate()
  hull_outline.append(hull_outline[0])
  draw_polyline(hull_outline,primary,2.2,true)
+ if absf(bank)>0.28:
+  var vapor := Color(0.85,0.93,1.0,0.18+absf(bank)*0.12)
+  draw_line(Vector2(r*0.9,r*0.3),Vector2(r*1.35,r*0.55),vapor,2.0)
+  draw_line(Vector2(-r*0.9,r*0.3),Vector2(-r*1.35,r*0.55),vapor,2.0)
  # Distinct hull details by ship class.
  match cfg.id:
   "viper":
@@ -2931,7 +3147,10 @@ func _draw_hud(size: Vector2) -> void:
  if wingman_time>0.0:status.append(_loc("جنگندهٔ کمکی: %s" % _fa_decimal(wingman_time),"WINGMAN %.1fs" % wingman_time))
  for i in range(status.size()):
   _text(status[i],Vector2(left,status_y+i*25.0*scale_ui),16,GREEN if i%2==0 else CYAN,false)
- _text(_loc("زنجیره ×%s" % _fa_number(combo),"COMBO x%d" % combo),Vector2(size.x*0.5,size.y-28.0*scale_ui-safe_bottom),19,GOLD)
+ _text(_loc("زنجیره ×%s" % _fa_number(combo),"COMBO x%d" % combo),Vector2(size.x*0.5,size.y-28.0*scale_ui-safe_bottom),24 if combo>=6 else 19,GOLD if combo<6 else Color("#FFE38A"))
+ var meter:=Rect2(left,heart_y+22.0*scale_ui,148.0*scale_ui,7.0*scale_ui)
+ draw_rect(meter,Color(0.02,0.04,0.07,0.82))
+ draw_rect(Rect2(meter.position,Vector2(meter.size.x*clampf(nova_charge/100.0,0.0,1.0),meter.size.y)),GOLD if nova_charge>=99.5 else CYAN)
  if banner_time>0.0:
   _text(banner_title,Vector2(size.x*0.5,size.y*0.30),34,CYAN)
   _text(banner_subtitle,Vector2(size.x*0.5,size.y*0.36),19,GOLD)
@@ -3062,7 +3281,7 @@ func _button(rect: Rect2,label: String,color: Color) -> void:
  _text(label,rect.position+Vector2(rect.size.x*0.5,rect.size.y*0.62),18,color)
 
 func _text(value: String,pos: Vector2,size: int,color: Color,centered: bool=true) -> void:
- var font: Font = ThemeDB.fallback_font
+ var font: Font = hud_font if hud_font != null else ThemeDB.fallback_font
  if font == null:
   font = SystemFont.new()
  var width: float = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
@@ -3090,5 +3309,5 @@ func _spawn_sparks(pos: Vector2, color: Color, direction: Vector2, count: int = 
    "color":color,
    "size":rng.randf_range(1.8,3.0)
   })
- if particles.size()>120:
-  particles=particles.slice(particles.size()-120)
+ if particles.size()>220:
+  particles=particles.slice(particles.size()-220)

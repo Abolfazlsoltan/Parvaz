@@ -3,8 +3,8 @@ config_version=5
 
 [application]
 config/name="Parvaz"
-config/description="Mobile-first arcade air-combat campaign with unlockable missions and aircraft."
-config/version="1.6.0"
+config/description="Mobile-first cinematic air-combat campaign with nova strikes, near misses and unlockable aircraft."
+config/version="1.7.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.4", "Mobile", "GL Compatibility")
 config/icon="res://icon.png"

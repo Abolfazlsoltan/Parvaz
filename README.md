@@ -1,6 +1,6 @@
 # Parvaz — Android air-combat campaign
 
-Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The native Godot project is in `godot/`. Current release: **1.6.0**.
+Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The native Godot project is in `godot/`. Current release: **1.7.0**.
 
 ## Current game features
 
@@ -14,6 +14,18 @@ Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The na
 - Temporary combat rewards, including smart homing and a wingman.
 - Flight School, difficulty, audio, frame-rate, achievements and local progress.
 - The Android export requests no camera, microphone, location, storage, network or vibration permission. CI checks the APK manifest.
+
+## 1.7 cinematic pass
+
+- Layered sky: sun or moon, scrolling cloud banks, ridgelines and a night city. The prototype grid is gone.
+- Heavier shots, engine flame, contrails, smoke and impact sparks, without adding device permissions.
+- Nova strike. Kills and near misses fill the meter; the ready button clears enemy fire and burns the wave. Bosses lose a chunk of health instead of dying instantly.
+- Near-miss score when a shot passes the fuselage without hitting.
+- Persian UI uses a system font that can draw Arabic script on Android.
+
+## نسخهٔ ۱.۷
+
+آسمان لایه‌لایه شد، شبکهٔ نمونه حذف شد، شلیک و انفجار سنگین‌تر است، ضربهٔ نوا و امتیاز نزدیک‌زدن اضافه شده و متن فارسی با فونت سیستمی خواناتر است.
 
 ## Build and download the Android APK
 
@@ -37,5 +49,6 @@ For a production release, generate a new keystore privately and store it as GitH
 ## Controls
 
 - Drag on the screen to control the aircraft.
-- Use a second finger or double-tap for the dash.
+- Use a second finger, a double-tap, or the round Dash control to dash.
+- Fill the Nova meter with kills and near misses, then tap Nova.
 - Use the pause control to pause or resume.
