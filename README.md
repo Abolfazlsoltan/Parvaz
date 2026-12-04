@@ -1,6 +1,6 @@
 # Parvaz — Android air-combat campaign
 
-Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The native Godot project is in `godot/`. Current release: **1.7.0**.
+Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The native Godot project is in `godot/`. Current release: **1.8.0**.
 
 ## Current game features
 
@@ -14,6 +14,18 @@ Parvaz is a mobile-first arcade aircraft game built with **Godot 4.4.1**. The na
 - Temporary combat rewards, including smart homing and a wingman.
 - Flight School, difficulty, audio, frame-rate, achievements and local progress.
 - The Android export requests no camera, microphone, location, storage, network or vibration permission. CI checks the APK manifest.
+
+## 1.8 ace combat
+
+- Weapon rank 1–5, the store-shooter loop: gold cores raise your guns, and a hit drops one rank.
+- Rank 2 adds wing guns, rank 3 a wider spread and escort drones, rank 4 homing missiles, rank 5 a piercing beam.
+- The first kill of a run drops a weapon core. Later kills spill gold salvage that snaps to the fighter.
+- Impacts throw debris and a double shockwave. Stars, clouds and the ridge scroll faster, so the pass feels like real speed.
+- A boss wave opens with a warning flash.
+
+## نسخهٔ ۱.۸
+
+رتبهٔ سلاح مثل شوترهای فروشگاه بالا می‌رود و با برخورد پایین می‌آید. پهپاد، سکه، باریکهٔ رتبهٔ پنج و هشدار فرمانده اضافه شده است.
 
 ## 1.7 cinematic pass
 

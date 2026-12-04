@@ -1,6 +1,6 @@
 extends Node2D
-# Parvaz 1.7 — portrait air-combat campaign.
-# Cinematic sky, heavier combat feedback, nova strike and near-miss scoring.
+# Parvaz 1.8 — portrait air-combat campaign.
+# Weapon ranks, gold salvage, escort drones and heavier impacts, in the style of a store shooter.
 
 const BG := Color("#080B18")
 const GRID := Color("#141A32")
@@ -87,7 +87,7 @@ const ACHIEVEMENTS := [
  {"id":"perfectionist","name":"Perfectionist","desc":"Complete 5 stages with full HP"},
  {"id":"marathon","name":"Marathon","desc":"Play 20 runs"}
 ]
-const POWERUPS := {"shield":{"color":Color8(65,230,255),"symbol":"S","label":"AEGIS SHIELD"},"overdrive":{"color":Color8(95,255,130),"symbol":"W","label":"WEAPON OVERDRIVE"},"morph":{"color":Color8(255,185,60),"symbol":"X","label":"SHIP MORPH CORE"},"repair":{"color":Color8(255,95,130),"symbol":"+","label":"HULL REPAIR"},"nuke":{"color":Color.WHITE,"symbol":"N","label":"EMP NOVA"},"magnet":{"color":Color8(255,255,100),"symbol":"M","label":"MAGNET PULSE"},"slow":{"color":Color8(180,200,255),"symbol":"T","label":"TIME DILATION"},"targeting":{"color":Color8(115,255,190),"symbol":"A","label":"SMART TARGETING"},"wingman":{"color":Color8(190,145,255),"symbol":"W","label":"WINGMAN ESCORT"}}
+const POWERUPS := {"shield":{"color":Color8(65,230,255),"symbol":"S","label":"AEGIS SHIELD"},"overdrive":{"color":Color8(95,255,130),"symbol":"W","label":"WEAPON OVERDRIVE"},"morph":{"color":Color8(255,185,60),"symbol":"X","label":"SHIP MORPH CORE"},"repair":{"color":Color8(255,95,130),"symbol":"+","label":"HULL REPAIR"},"nuke":{"color":Color.WHITE,"symbol":"N","label":"EMP NOVA"},"magnet":{"color":Color8(255,255,100),"symbol":"M","label":"MAGNET PULSE"},"slow":{"color":Color8(180,200,255),"symbol":"T","label":"TIME DILATION"},"targeting":{"color":Color8(115,255,190),"symbol":"A","label":"SMART TARGETING"},"wingman":{"color":Color8(190,145,255),"symbol":"W","label":"WINGMAN ESCORT"},"rank":{"color":Color8(255,210,90),"symbol":"R","label":"WEAPON RANK"}}
 
 var rng := RandomNumberGenerator.new()
 var sound_bank: Node
@@ -216,6 +216,13 @@ var nova_blast := 0.0
 var nova_button: Button
 var graze_lock := 0.0
 var suppress_nova_gain := false
+var weapon_rank := 1
+var coins: Array[Dictionary] = []
+var debris: Array[Dictionary] = []
+var drone_spin := 0.0
+var drone_fire_cd := 0.0
+var rank_missile_cd := 0.0
+var rank_flash := 0.0
 var hud_font: Font
 
 func _ready() -> void:
@@ -552,6 +559,13 @@ func _reset_run() -> void:
  nova_blast = 0.0
  graze_lock = 0.0
  suppress_nova_gain = false
+ weapon_rank = 1
+ coins.clear()
+ debris.clear()
+ drone_spin = 0.0
+ drone_fire_cd = 0.0
+ rank_missile_cd = 0.0
+ rank_flash = 0.0
  stage = 1
  subwave = 1
  total_subwaves = 3
@@ -590,7 +604,8 @@ func _announce(title: String, subtitle: String) -> void:
  banner_title = title
  banner_subtitle = subtitle
  if language=="fa":
-  if title.begins_with("STAGE "):banner_title="مرحلهٔ "+_fa_number(int(title.trim_prefix("STAGE ")))
+  if title=="WARNING":banner_title="هشدار"
+  elif title.begins_with("STAGE "):banner_title="مرحلهٔ "+_fa_number(int(title.trim_prefix("STAGE ")))
   if subtitle.begins_with("SUB-WAVE "):
    var wave_text:=subtitle.trim_prefix("SUB-WAVE ").split(" / ")
    banner_subtitle="موج "+_fa_number(int(wave_text[0]))+" از "+_fa_number(int(wave_text[1]))
@@ -639,7 +654,13 @@ func _update_stage_director(dt: float) -> void:
    if sound_bank!=null:sound_bank.play_sfx("subwave")
    wave_spawned = false
    wave_delay = 0.85
-   _announce("STAGE %d" % stage,"BOSS SQUADRON!" if subwave == 4 else "SUB-WAVE %d / %d" % [subwave,total_subwaves])
+   if subwave==4:
+    flash_time=maxf(flash_time,0.24)
+    screen_shake=maxf(screen_shake,12.0)
+    chromatic_aberration=maxf(chromatic_aberration,0.55)
+    _announce("WARNING","BOSS SQUADRON!")
+   else:
+    _announce("STAGE %d" % stage,"SUB-WAVE %d / %d" % [subwave,total_subwaves])
   else:
    if damage_taken_stage == 0:
     perfect_stages += 1
@@ -718,7 +739,7 @@ func _spawn_formation(formation_id: String,kind: String,count: int,center: Vecto
 func _spawn_powerup(pos: Vector2,kind: String="") -> void:
  if kind.is_empty():
   var roll := rng.randf()
-  kind = "shield" if roll<0.16 else "overdrive" if roll<0.30 else "targeting" if roll<0.43 else "wingman" if roll<0.55 else "morph" if roll<0.68 else "repair" if roll<0.80 else "nuke" if roll<0.87 else "magnet" if roll<0.95 else "slow"
+  kind = "rank" if roll<0.28 else "shield" if roll<0.42 else "overdrive" if roll<0.54 else "targeting" if roll<0.64 else "wingman" if roll<0.74 else "repair" if roll<0.84 else "nuke" if roll<0.91 else "magnet" if roll<0.96 else "slow"
  if powerups.size() >= 5:
   powerups.pop_front()
  powerups.append({"pos":pos,"vel":Vector2(0,58),"kind":kind,"time":11.0})
@@ -734,7 +755,7 @@ func _shockwave(pos: Vector2,color: Color,max_radius: float=95.0) -> void:
  shockwaves.append({"pos":pos,"radius":10.0,"max_radius":max_radius,"color":color,"time":0.36,"max":0.36})
 
 func _burst(pos: Vector2,color: Color,count: int=18,speed: float=300.0,life: float=0.6,size: float=3.2) -> void:
- count = mini(count, 28)
+ count = mini(count, 36)
  for i in range(count):
   var angle := rng.randf_range(0.0, TAU)
   var spd := rng.randf_range(0.25, 1.0) * speed
@@ -744,8 +765,8 @@ func _burst(pos: Vector2,color: Color,count: int=18,speed: float=300.0,life: flo
  for i in range(smoke):
   var angle2 := rng.randf_range(0.0, TAU)
   particles.append({"pos":pos, "vel":Vector2(cos(angle2), sin(angle2)) * rng.randf_range(18.0, 70.0) + Vector2(0, -30), "life":rng.randf_range(0.45, 0.9), "max":0.9, "color":Color(0.25, 0.27, 0.32, 0.85), "size":rng.randf_range(4.5, 8.5)})
- if particles.size() > 220:
-  particles = particles.slice(particles.size() - 220)
+ if particles.size() > 300:
+  particles = particles.slice(particles.size() - 300)
 
 func _trigger_dash() -> void:
  if dash_cooldown>0.0 or dash_time>0.0:
@@ -764,6 +785,9 @@ func _trigger_dash() -> void:
 func _hurt_player() -> void:
  hp -= 1
  invulnerable = 1.55
+ if weapon_rank>1:
+  weapon_rank-=1
+  _popup(player+Vector2(0,-50),_loc("رتبهٔ سلاح کم شد","WEAPON DOWN"),PINK)
  screen_shake = 22.0
  flash_time = 0.35
  chromatic_aberration = 1.0
@@ -832,8 +856,15 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  _popup(enemy.pos,"+%d" % points,color)
  if not suppress_nova_gain:
   nova_charge = minf(100.0, nova_charge + (18.0 if enemy.kind == "boss" else 7.0) + float(mini(combo, 8)) * 0.5)
- if allow_drop and rng.randf() < (0.45 if enemy.kind=="gunship" else 0.13):
-  _spawn_powerup(enemy.pos)
+ _spawn_salvage(enemy.pos, 8 if big else 4, color)
+ _shockwave(enemy.pos, Color.WHITE, 34.0 if big else 22.0)
+ if big:
+  flash_time = maxf(flash_time, 0.08)
+ if allow_drop:
+  if current_run_kills==1 and weapon_rank<5:
+   _spawn_powerup(enemy.pos,"rank")
+  elif rng.randf() < (0.48 if enemy.kind=="gunship" else 0.2):
+   _spawn_powerup(enemy.pos)
  if enemy.kind == "boss":
   flash_time = 0.35
   for offset in [Vector2(-50,0),Vector2.ZERO,Vector2(50,0)]:
@@ -1037,12 +1068,34 @@ func _fire_weapons() -> void:
   _add_player_bullet(player+aim*25,aim,0,true,5.5)
   for angle in [-0.30,0.30]:
    _add_player_bullet(player+aim*18+perpendicular*angle*22,aim.rotated(angle),0,true,4)
+ _fire_rank_support(aim, perpendicular)
  if sound_bank!=null:sound_bank.play_sfx(sfx)
  muzzle_flash_time=0.045*cfg.damage
  fire_cooldown = cfg.rate*(0.76 if overdrive_time>0 else 1.0)
 
+func _fire_rank_support(aim: Vector2, perpendicular: Vector2) -> void:
+ if weapon_rank >= 2:
+  for side in [-1.0, 1.0]:
+   _add_player_bullet(player+perpendicular*side*20.0+aim*8.0, aim, 0, false, 3.1)
+ if weapon_rank >= 3:
+  for ang in [-0.32, 0.32]:
+   _add_player_bullet(player+aim*12.0, aim.rotated(ang), 0, false, 3.2)
+ if weapon_rank >= 5:
+  _add_player_bullet(player+aim*30.0, aim, 4, false, 4.4)
+
+func _spawn_salvage(pos: Vector2, count: int, tint: Color) -> void:
+ if coins.size() > 48:
+  return
+ for i in range(count):
+  var a := rng.randf()*TAU
+  var spd := rng.randf_range(90.0, 240.0)
+  coins.append({"pos":pos,"vel":Vector2(cos(a),sin(a))*spd,"life":7.2,"spin":rng.randf()*TAU})
+ for i in range(4 if count > 5 else 2):
+  var a2 := rng.randf()*TAU
+  debris.append({"pos":pos,"vel":Vector2(cos(a2),sin(a2))*rng.randf_range(70.0,200.0),"life":0.7,"max":0.7,"rot":rng.randf()*TAU,"spin":rng.randf_range(-9.0,9.0),"size":rng.randf_range(3.0,7.0),"color":tint})
+
 func _enemy_shoot(enemy: Dictionary,angle: float,speed: float,radius: float,life: float,kind: String="straight",color: Color=Color(0,0,0,0)) -> void:
- if enemy_bullets.size() >= 60:
+ if enemy_bullets.size() >= 90:
   return
  var col: Color = color if color.a > 0.0 else ENEMY_TYPES[enemy.kind].color
  var bullet: Dictionary = {
@@ -1111,13 +1164,13 @@ func _process(delta: float) -> void:
  chromatic_aberration = maxf(0.0,chromatic_aberration-delta*6.0)
  nova_blast = maxf(0.0, nova_blast-delta)
  touch_ripple_time=maxf(0.0,touch_ripple_time-dt)
- ground_scroll += 42.0 * dt
+ ground_scroll += (128.0 + velocity.length()*0.08) * dt
  for star in stars:
-  star.pos.y = fposmod(star.pos.y+28.0*star.speed*dt,viewport_size.y)
+  star.pos.y = fposmod(star.pos.y+86.0*star.speed*dt,viewport_size.y)
  for layer in nebula_layers:
   layer.pos.y = fposmod(layer.pos.y+layer.speed*dt, viewport_size.y+layer.radius)
  for cloud in clouds:
-  cloud.pos.y = fposmod(cloud.pos.y+float(cloud.speed)*dt, viewport_size.y+float(cloud.h))
+  cloud.pos.y = fposmod(cloud.pos.y+float(cloud.speed)*1.85*dt, viewport_size.y+float(cloud.h))
   cloud.pos.x = fposmod(cloud.pos.x+float(cloud.drift)*dt, viewport_size.x+float(cloud.w))
  if state=="stage_clear":
   flash_time=maxf(0.0,flash_time-dt)
@@ -1208,6 +1261,53 @@ func _process(delta: float) -> void:
     var escort_direction: Vector2 = (escort_target.pos-escort_pos).normalized()
     _add_player_bullet(escort_pos+escort_direction*10.0,escort_direction,0,true,3.2)
     wingman_fire_cd=0.38
+ rank_flash=maxf(0.0,rank_flash-dt)
+ drone_spin+=dt*(2.1+float(weapon_rank)*0.12)
+ if weapon_rank>=4:
+  rank_missile_cd-=dt
+  if rank_missile_cd<=0.0:
+   rank_missile_cd=0.42
+   var missile_target: Variant=_nearest_enemy()
+   if missile_target!=null:
+    var missile_side:=1.0 if int(world_time*2.0)%2==0 else -1.0
+    var missile_pos:=player+Vector2(missile_side*30.0,10.0)
+    var missile_dir:Vector2=(missile_target.pos-missile_pos).normalized()
+    _add_player_bullet(missile_pos,missile_dir,0,true,3.6)
+ if weapon_rank>=3:
+  drone_fire_cd-=dt
+  if drone_fire_cd<=0.0:
+   drone_fire_cd=0.22 if weapon_rank>=5 else 0.34
+   var drone_target: Variant=_nearest_enemy()
+   if drone_target!=null:
+    for drone_i in range(2):
+     var drone_ang:=drone_spin+float(drone_i)*PI
+     var drone_pos:=player+Vector2(cos(drone_ang)*18.0+(-36.0 if drone_i==0 else 36.0),16.0+sin(drone_ang)*8.0)
+     var drone_dir:Vector2=(drone_target.pos-drone_pos).normalized()
+     _add_player_bullet(drone_pos+drone_dir*6.0,drone_dir,0,weapon_rank>=4,2.8)
+ if hp<=1 and rng.randf()<0.45:
+  particles.append({"pos":player+Vector2(rng.randf_range(-6,6),-4),"vel":Vector2(rng.randf_range(-18,18),rng.randf_range(-50,-16)),"life":0.55,"max":0.55,"color":Color(0.35,0.36,0.4,0.8),"size":rng.randf_range(4.0,7.0)})
+ for coin in coins:
+  coin.life=float(coin.life)-dt
+  coin.spin=float(coin.spin)+dt*6.0
+  var pull:Vector2=player-coin.pos
+  var coin_dist:=pull.length()
+  var magnet_range:float=(250.0 if magnet_time>0.0 else 150.0)*float(_ship().get("_upgrade_magnet",1.0))
+  if coin_dist<magnet_range and coin_dist>1.0:
+   coin.vel=(coin.vel as Vector2).lerp(pull.normalized()*560.0,minf(1.0,7.0*dt))
+  else:
+   coin.vel=(coin.vel as Vector2).lerp(Vector2(0,80.0),minf(1.0,1.6*dt))
+  coin.pos+=coin.vel*dt
+  if player.distance_to(coin.pos)<26.0:
+   coin.life=0.0
+   score+=12*combo
+   _gain_credits(2)
+   if not suppress_nova_gain:
+    nova_charge=minf(100.0,nova_charge+0.55)
+ for chunk in debris:
+  chunk.pos+=chunk.vel*dt
+  chunk.vel=(chunk.vel as Vector2)*pow(0.18,dt)
+  chunk.rot=float(chunk.rot)+float(chunk.spin)*dt
+  chunk.life=float(chunk.life)-dt
  var living:=enemies.filter(func(enemy):return not enemy.dead and not (enemy.kind=="boss" and enemy.boss_dying))
  for bullet in bullets:
   if bullet.homing and not living.is_empty():
@@ -1460,6 +1560,14 @@ func _process(delta: float) -> void:
    current_run_powerups+=1
    total_powerups+=1
    match kind:
+    "rank":
+     if weapon_rank<5:
+      weapon_rank+=1
+      rank_flash=0.45
+      _popup(player+Vector2(0,-46),_loc("سلاح %s" % _fa_number(weapon_rank),"WEAPON %d" % weapon_rank),GOLD)
+     else:
+      _gain_credits(40)
+      score+=120
     "shield":shield=true
     "overdrive":overdrive_time=10.0
     "morph":_cycle_unlocked_ship()
@@ -1497,6 +1605,9 @@ func _process(delta: float) -> void:
   popup.pos.y-=38.0*dt
  for bullet in enemy_bullets:
   _try_graze(bullet)
+ coins=coins.filter(func(item):return item.life>0 and item.pos.y<viewport_size.y+40)
+ debris=debris.filter(func(item):return item.life>0)
+ if debris.size()>80:debris=debris.slice(debris.size()-80)
  bullets=bullets.filter(func(item):return item.life>0 and item.pos.x>-70 and item.pos.x<viewport_size.x+70 and item.pos.y>-70 and item.pos.y<viewport_size.y+70)
  enemy_bullets=enemy_bullets.filter(func(item):return item.life>0 and item.pos.x>-70 and item.pos.x<viewport_size.x+70 and item.pos.y>-70 and item.pos.y<viewport_size.y+70)
  enemies=enemies.filter(func(item):return not item.dead)
@@ -1663,7 +1774,8 @@ func _powerup_label(kind: String) -> String:
   "magnet":["جذب جایزه‌ها","MAGNET PULSE"],
   "slow":["کندسازی زمان","TIME DILATION"],
   "targeting":["هدف‌گیری هوشمند","SMART TARGETING"],
-  "wingman":["جنگندهٔ کمکی","WINGMAN ESCORT"]
+  "wingman":["جنگندهٔ کمکی","WINGMAN ESCORT"],
+  "rank":["ارتقای سلاح","WEAPON RANK"]
  }
  if not labels.has(kind):return kind
  return labels[kind][0] if language=="fa" else labels[kind][1]
@@ -2204,6 +2316,7 @@ func _build_help_ui() -> void:
  var items:Array=[
   [_loc("حرکت","MOVEMENT"),_loc("انگشت خود را روی میدان بازی بکشید تا جنگنده حرکت کند.","DRAG ON THE BATTLEFIELD TO STEER.")],
   [_loc("شلیک","FIRE"),_loc("شلیک خودکار است و جنگنده نزدیک‌ترین دشمن را هدف می‌گیرد.","YOUR AIRCRAFT FIRES AUTOMATICALLY AND TRACKS THE NEAREST TARGET.")],
+  [_loc("رتبهٔ سلاح","WEAPON RANK"),_loc("هستهٔ طلایی رتبه را تا ۵ بالا می‌برد: بال، پخش، موشک و باریکه. هر برخورد یک رتبه کم می‌کند.","GOLD CORES RAISE RANK TO 5: WINGS, SPREAD, MISSILES, BEAM. A HIT DROPS ONE RANK.")],
   [_loc("شتاب","DASH"),_loc("دکمهٔ شتاب، دو ضربهٔ سریع، یا انگشت دوم را برای شتاب استفاده کنید.","USE THE DASH BUTTON, A DOUBLE TAP, OR A SECOND FINGER.")],
   [_loc("جایزه‌ها","POWER CORES"),_loc("هسته‌های جایزه، سپر، تعمیر و قابلیت‌های موقت می‌دهند.","COLLECT CORES FOR SHIELDS, REPAIRS AND TEMPORARY POWERS.")],
   [_loc("هدف‌گیری هوشمند","SMART TARGETING"),_loc("برای مدتی شلیک‌ها مسیر خود را به سمت هدف اصلاح می‌کنند.","PROJECTILES HOME TOWARD TARGETS FOR A SHORT TIME.")],
@@ -2927,6 +3040,33 @@ func _draw_game() -> void:
    draw_circle(item.pos,17,Color(0.055,0.08,0.15,0.95))
    draw_arc(item.pos,17,0,TAU,28,col,2)
    _text(POWERUPS[item.kind].symbol,item.pos+Vector2(0,6),18,col)
+ for chunk in debris:
+  draw_set_transform(chunk.pos+screen_shake_offset,float(chunk.rot),Vector2.ONE)
+  var cs:float=float(chunk.size)
+  draw_rect(Rect2(-cs,-cs*0.35,cs*2.0,cs*0.7),chunk.color)
+ draw_set_transform(screen_shake_offset,0,Vector2.ONE)
+ for coin in coins:
+  var glint:=0.72+0.28*absf(sin(float(coin.spin)))
+  draw_circle(coin.pos,11.0,Color(1.0,0.82,0.28,0.16))
+  draw_set_transform(coin.pos+screen_shake_offset,float(coin.spin),Vector2(1.0,0.72))
+  draw_colored_polygon(PackedVector2Array([Vector2(0,-7),Vector2(5,0),Vector2(0,7),Vector2(-5,0)]),Color(1.0,0.84*glint,0.32))
+ draw_set_transform(screen_shake_offset,0,Vector2.ONE)
+ if weapon_rank>=3:
+  for drone_i in range(2):
+   var drone_side:=-1.0 if drone_i==0 else 1.0
+   var drone_pos:=player+Vector2(drone_side*36.0+sin(drone_spin+drone_i)*6.0,18.0)
+   draw_set_transform(drone_pos+screen_shake_offset,-PI/2.0,Vector2.ONE)
+   var drone_shape:=PackedVector2Array([Vector2(0,-11),Vector2(8,8),Vector2(0,4),Vector2(-8,8)])
+   draw_colored_polygon(drone_shape,Color("#10283A"))
+   drone_shape.append(drone_shape[0])
+   draw_polyline(drone_shape,CYAN,1.5,true)
+  draw_set_transform(screen_shake_offset,0,Vector2.ONE)
+ if weapon_rank>=5:
+  var beam_aim:=Vector2(cos(aim_angle),sin(aim_angle))
+  var beam_len:=maxf(viewport_size.x,viewport_size.y)
+  var beam_a:=0.22+0.18*absf(sin(world_time*16.0))
+  draw_line(player,player+beam_aim*beam_len,Color(1.0,0.95,0.75,beam_a),9.0)
+  draw_line(player,player+beam_aim*beam_len,Color(1,1,1,0.9),2.0)
  for particle in particles:
   var alpha:=clampf(particle.life/particle.max,0.0,1.0)
   draw_circle(particle.pos,particle.size*alpha,Color(particle.color,alpha))
@@ -2963,6 +3103,8 @@ func _draw_player() -> void:
  # Main airframe silhouette and swept wings.
  var hull:=PackedVector2Array([Vector2(0,-r*1.35),Vector2(r*0.24,-r*0.48),Vector2(r*1.05,r*0.22),Vector2(r*0.86,r*0.52),Vector2(r*0.30,r*0.35),Vector2(0,r*0.78),Vector2(-r*0.30,r*0.35),Vector2(-r*0.86,r*0.52),Vector2(-r*1.05,r*0.22),Vector2(-r*0.24,-r*0.48)])
  draw_colored_polygon(hull,secondary)
+ var sheen:=PackedVector2Array([Vector2(-r*0.05,-r*1.05),Vector2(r*0.16,-r*0.35),Vector2(r*0.05,r*0.05),Vector2(-r*0.1,-r*0.2)])
+ draw_colored_polygon(sheen,Color(primary.r,primary.g,primary.b,0.55))
  var hull_outline:=hull.duplicate()
  hull_outline.append(hull_outline[0])
  draw_polyline(hull_outline,primary,2.2,true)
@@ -3147,12 +3289,17 @@ func _draw_hud(size: Vector2) -> void:
  if wingman_time>0.0:status.append(_loc("جنگندهٔ کمکی: %s" % _fa_decimal(wingman_time),"WINGMAN %.1fs" % wingman_time))
  for i in range(status.size()):
   _text(status[i],Vector2(left,status_y+i*25.0*scale_ui),16,GREEN if i%2==0 else CYAN,false)
+ var pip_y:=size.y-62.0*scale_ui-safe_bottom
+ _text(_loc("سلاح","WEAPON"),Vector2(size.x*0.5-78.0*scale_ui,pip_y+6.0),13,Color("#C4D5E9"),false)
+ for pip_i in range(5):
+  draw_rect(Rect2(size.x*0.5-18.0*scale_ui+pip_i*18.0*scale_ui,pip_y,12.0*scale_ui,7.0*scale_ui),GOLD if pip_i<weapon_rank else Color("#263650"))
  _text(_loc("زنجیره ×%s" % _fa_number(combo),"COMBO x%d" % combo),Vector2(size.x*0.5,size.y-28.0*scale_ui-safe_bottom),24 if combo>=6 else 19,GOLD if combo<6 else Color("#FFE38A"))
  var meter:=Rect2(left,heart_y+22.0*scale_ui,148.0*scale_ui,7.0*scale_ui)
  draw_rect(meter,Color(0.02,0.04,0.07,0.82))
  draw_rect(Rect2(meter.position,Vector2(meter.size.x*clampf(nova_charge/100.0,0.0,1.0),meter.size.y)),GOLD if nova_charge>=99.5 else CYAN)
  if banner_time>0.0:
-  _text(banner_title,Vector2(size.x*0.5,size.y*0.30),34,CYAN)
+  var banner_col:=PINK if banner_title=="هشدار" or banner_title=="WARNING" else CYAN
+  _text(banner_title,Vector2(size.x*0.5,size.y*0.30),40 if banner_col==PINK else 34,banner_col)
   _text(banner_subtitle,Vector2(size.x*0.5,size.y*0.36),19,GOLD)
 
 
