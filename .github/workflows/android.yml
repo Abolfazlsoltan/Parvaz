@@ -173,8 +173,15 @@ jobs:
           test -s "$APK"
           unzip -t "$APK" >/dev/null
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/android-badging.txt"
+          grep -q "package: name='com.abolfazl.parvaz'" "$RUNNER_TEMP/android-badging.txt"
+          grep -q "sdkVersion:'23'" "$RUNNER_TEMP/android-badging.txt"
+          grep -q "targetSdkVersion:'34'" "$RUNNER_TEMP/android-badging.txt"
+          grep -q "armeabi-v7a" "$RUNNER_TEMP/android-badging.txt"
+          grep -q "arm64-v8a" "$RUNNER_TEMP/android-badging.txt"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$APK" | tee "$RUNNER_TEMP/android-permissions.txt"
-          if grep -Eq 'android\.permission\.(CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA|VIBRATE|INTERNET|WAKE_LOCK)' "$RUNNER_TEMP/android-permissions.txt"; then
+          if grep -Eq 'android\\.permission\\.(CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA|VIBRATE|INTERNET|WAKE_LOCK)' "$RUNNER_TEMP/android-permissions.txt"; then
             echo "APK contains an unnecessary runtime or network permission."
             exit 1
           fi
