@@ -493,24 +493,24 @@ func _load_save() -> void:
  total_playtime = maxf(0.0,float(data.get("total_playtime",0.0)))
  total_runs = maxi(0,int(data.get("total_runs",0)))
  bosses_defeated = data.get("bosses_defeated",false) == true
-	bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 1 if bosses_defeated else 0)))
-	endless_best_wave = maxi(1, int(data.get("endless_best_wave", 1)))
-	endless_high_score = maxi(0, int(data.get("endless_high_score", 0)))
-	daily_streak = clampi(int(data.get("daily_streak", 0)), 0, 7)
-	daily_last_claim = str(data.get("daily_last_claim", ""))
-	daily_mission_date = str(data.get("daily_mission_date", ""))
-	if daily_mission_date != V2_SYSTEMS.today_key():
-		daily_mission_date = V2_SYSTEMS.today_key()
-		daily_mission_progress = {"kills_60": 0, "boss_1": 0, "powerups_10": 0, "combo_8": 0}
-		daily_mission_claimed = {}
-	else:
-		var saved_prog: Variant = data.get("daily_mission_progress", {})
-		if saved_prog is Dictionary:
-			for k in daily_mission_progress.keys():
-				daily_mission_progress[k] = maxi(0, int(saved_prog.get(k, 0)))
-		var saved_claimed: Variant = data.get("daily_mission_claimed", {})
-		if saved_claimed is Dictionary:
-			daily_mission_claimed = saved_claimed.duplicate(true)
+ bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 1 if bosses_defeated else 0)))
+ endless_best_wave = maxi(1, int(data.get("endless_best_wave", 1)))
+ endless_high_score = maxi(0, int(data.get("endless_high_score", 0)))
+ daily_streak = clampi(int(data.get("daily_streak", 0)), 0, 7)
+ daily_last_claim = str(data.get("daily_last_claim", ""))
+ daily_mission_date = str(data.get("daily_mission_date", ""))
+ if daily_mission_date != V2_SYSTEMS.today_key():
+  daily_mission_date = V2_SYSTEMS.today_key()
+  daily_mission_progress = {"kills_60": 0, "boss_1": 0, "powerups_10": 0, "combo_8": 0}
+  daily_mission_claimed = {}
+ else:
+  var saved_prog: Variant = data.get("daily_mission_progress", {})
+  if saved_prog is Dictionary:
+   for k in daily_mission_progress.keys():
+    daily_mission_progress[k] = maxi(0, int(saved_prog.get(k, 0)))
+  var saved_claimed: Variant = data.get("daily_mission_claimed", {})
+  if saved_claimed is Dictionary:
+   daily_mission_claimed = saved_claimed.duplicate(true)
 
 func _save() -> void:
  _sync_audio()
@@ -644,8 +644,8 @@ func _announce(title: String, subtitle: String) -> void:
 
 func _spawn_subwave() -> void:
  var active_stage := endless_wave if endless_mode else stage
-	var mod := V2_SYSTEMS.get_stage_modifier(active_stage)
-	var hp_scale: float = float(mod.hp_mult) * DIFFICULTIES[difficulty].hp
+ var mod := V2_SYSTEMS.get_stage_modifier(active_stage)
+ var hp_scale: float = float(mod.hp_mult) * DIFFICULTIES[difficulty].hp
  var w: float = viewport_size.x
  var h: float = viewport_size.y
  var mission_pool: Array = _mission_enemies(stage)
@@ -654,7 +654,7 @@ func _spawn_subwave() -> void:
  if subwave == 1:
   var count := mini(7,3+floori(float(stage)/2.0))
   var formations := ["v_shape", "arc", "line_h"]
-	_spawn_formation(str(formations[active_stage % 3]),primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
+ _spawn_formation(str(formations[active_stage % 3]),primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
  elif subwave == 2:
   var per_side := mini(5,2+floori(float(stage)/3.0))
   _spawn_formation("pincer",secondary_kind,per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
@@ -670,8 +670,8 @@ func _spawn_subwave() -> void:
   _spawn_formation("arc","interceptor",escorts,Vector2(w*0.5,-180.0),1,hp_scale)
  else:
   _create_enemy("boss",Vector2(w*0.5,-90.0),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(active_stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
-	_popup(Vector2(w * 0.5, h * 0.35), "⚠ " + V2_SYSTEMS.get_boss_name(active_stage, language), Color8(255, 90, 110))
-	if sound_bank != null: sound_bank.play_sfx("boss_warning"); sound_bank.start_boss_music()
+ _popup(Vector2(w * 0.5, h * 0.35), "⚠ " + V2_SYSTEMS.get_boss_name(active_stage, language), Color8(255, 90, 110))
+ if sound_bank != null: sound_bank.play_sfx("boss_warning"); sound_bank.start_boss_music()
   for side in [-1,1]:
    _create_enemy("interceptor",Vector2(w*0.5+side*160.0,-50.0),"formation_hover",Vector2(w*0.5+side*170.0,h*0.26),1,h*0.26,side,hp_scale,2.0)
  wave_spawned = true
@@ -876,9 +876,9 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  if sound_bank!=null:sound_bank.play_sfx("big_explode" if enemy.kind in ["gunship","boss"] else "explode")
  if enemy.kind == "boss":
   bosses_defeated = true
-	bosses_defeated_count += 1
-	daily_mission_progress["boss_1"] = int(daily_mission_progress.get("boss_1", 0)) + 1
-	if sound_bank != null: sound_bank.start_music()
+ bosses_defeated_count += 1
+ daily_mission_progress["boss_1"] = int(daily_mission_progress.get("boss_1", 0)) + 1
+ if sound_bank != null: sound_bank.start_music()
  var color: Color = ENEMY_TYPES[enemy.kind].color
  var big: bool = enemy.kind in ["gunship","boss"]
  _burst(enemy.pos,color,48 if big else 22,400,0.72,4.2)
@@ -888,8 +888,8 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  _impact(Vector2.DOWN,18.0 if heavy_impact else 6.0,0.08 if heavy_impact else 0.03)
  combo = mini(12,combo+1) if combo_time>0 else 1
  combo_time = 2.4
-	daily_mission_progress["kills_60"] = int(daily_mission_progress.get("kills_60", 0)) + 1
-	daily_mission_progress["combo_8"] = maxi(int(daily_mission_progress.get("combo_8", 0)), combo)
+ daily_mission_progress["kills_60"] = int(daily_mission_progress.get("kills_60", 0)) + 1
+ daily_mission_progress["combo_8"] = maxi(int(daily_mission_progress.get("combo_8", 0)), combo)
  var points := int(enemy.score*combo*DIFFICULTIES[difficulty].reward)
  score += points
  _gain_credits(maxi(2,floori(float(points)/25.0)))
@@ -3127,12 +3127,12 @@ func _draw_game() -> void:
  _draw_incoming()
 
 func _draw_player() -> void:
-	SHIP_RENDERER.draw_player_ship(self, _ship(), player, screen_shake_offset, aim_angle, bank, velocity, dash_time, dash_direction, muzzle_flash_time, shield, invulnerable, overdrive_time, CYAN)
+ SHIP_RENDERER.draw_player_ship(self, _ship(), player, screen_shake_offset, aim_angle, bank, velocity, dash_time, dash_direction, muzzle_flash_time, shield, invulnerable, overdrive_time, CYAN)
 
 func _draw_enemy(enemy: Dictionary) -> void:
-	var spec: Dictionary = ENEMY_TYPES[enemy.kind]
-	var boss_col := V2_SYSTEMS.get_boss_color(endless_wave if endless_mode else stage)
-	SHIP_RENDERER.draw_enemy_ship(self, enemy, spec, player, screen_shake_offset, world_time, boss_col)
+ var spec: Dictionary = ENEMY_TYPES[enemy.kind]
+ var boss_col := V2_SYSTEMS.get_boss_color(endless_wave if endless_mode else stage)
+ SHIP_RENDERER.draw_enemy_ship(self, enemy, spec, player, screen_shake_offset, world_time, boss_col)
 func _draw_hud(size: Vector2) -> void:
  var scale_ui:=clampf(minf(size.x/540.0,size.y/960.0),0.82,1.35)
  var left:=18.0*scale_ui
