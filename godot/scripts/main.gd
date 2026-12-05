@@ -3357,8 +3357,8 @@ func _build_daily_ui() -> void:
   for m in V2_SYSTEMS.DAILY_MISSION_POOL:
     var mid := str(m.id)
     var prog := mini(int(m.target), int(daily_mission_progress.get(mid, 0)))
-    var claimed := daily_mission_claimed.get(mid, false) == true
-    var ready := (prog >= int(m.target)) and not claimed
+    var claimed: bool = daily_mission_claimed.get(mid, false) == true
+    var ready: bool = (prog >= int(m.target)) and not claimed
     var card := _ui_card(content, CYAN if ready else Color("#3A4D6B"))
     var title := str(m.fa if language == "fa" else m.en)
     _ui_label(card, "%s (%d/%d) • +%d" % [title, prog, int(m.target), int(m.reward)], 16, Color.WHITE, true)
