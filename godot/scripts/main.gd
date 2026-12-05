@@ -654,7 +654,7 @@ func _spawn_subwave() -> void:
  if subwave == 1:
   var count := mini(7,3+floori(float(stage)/2.0))
   var formations := ["v_shape", "arc", "line_h"]
- _spawn_formation(str(formations[active_stage % 3]),primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
+  _spawn_formation(str(formations[active_stage % 3]),primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
  elif subwave == 2:
   var per_side := mini(5,2+floori(float(stage)/3.0))
   _spawn_formation("pincer",secondary_kind,per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
@@ -670,8 +670,8 @@ func _spawn_subwave() -> void:
   _spawn_formation("arc","interceptor",escorts,Vector2(w*0.5,-180.0),1,hp_scale)
  else:
   _create_enemy("boss",Vector2(w*0.5,-90.0),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(active_stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
- _popup(Vector2(w * 0.5, h * 0.35), "⚠ " + V2_SYSTEMS.get_boss_name(active_stage, language), Color8(255, 90, 110))
- if sound_bank != null: sound_bank.play_sfx("boss_warning"); sound_bank.start_boss_music()
+  _popup(Vector2(w * 0.5, h * 0.35), "⚠ " + V2_SYSTEMS.get_boss_name(active_stage, language), Color8(255, 90, 110))
+  if sound_bank != null: sound_bank.play_sfx("boss_warning"); sound_bank.start_boss_music()
   for side in [-1,1]:
    _create_enemy("interceptor",Vector2(w*0.5+side*160.0,-50.0),"formation_hover",Vector2(w*0.5+side*170.0,h*0.26),1,h*0.26,side,hp_scale,2.0)
  wave_spawned = true
