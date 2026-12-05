@@ -13,6 +13,8 @@ const SAVE_PATH := "user://neon_v3_save.json"
 const CAMPAIGN_STAGE_COUNT := 12
 const STAGE_TILE_COUNT := 12
 const SOUND_BANK_SCRIPT = preload("res://scripts/sound_bank.gd")
+const SHIP_RENDERER = preload("res://scripts/ship_renderer.gd")
+const V2_SYSTEMS = preload("res://scripts/v2_systems.gd")
 const MISSIONS := [
  {"enemies":["scout"],"boss":false,"theme":0},
  {"enemies":["scout","interceptor"],"boss":false,"theme":1},
@@ -61,7 +63,7 @@ const UPGRADE_BRANCHES := {
  "credit_bonus":{"fa":"پاداش اعتبار","en":"CREDIT BONUS","base_cost":800,"per_level":0.10,"max_level":5,"color":Color8(255,215,80)}
 }
 const DIFFICULTIES := {"easy":{"hp":0.7,"speed":0.8,"reward":0.8,"label":"CADET"},"normal":{"hp":1.0,"speed":1.0,"reward":1.0,"label":"PILOT"},"hard":{"hp":1.4,"speed":1.2,"reward":1.3,"label":"ACE"},"nightmare":{"hp":2.0,"speed":1.4,"reward":1.8,"label":"NIGHTMARE"}}
-const ENEMY_TYPES := {"scout":{"hp":2,"speed":135.0,"r":18.0,"color":Color8(255,65,110),"score":25},"interceptor":{"hp":2,"speed":210.0,"r":16.0,"color":Color8(255,215,60),"score":40},"gunship":{"hp":9,"speed":85.0,"r":29.0,"color":Color8(120,160,255),"score":110},"swarmer":{"hp":1,"speed":180.0,"r":14.0,"color":Color8(180,80,255),"score":20},"sniper":{"hp":3,"speed":60.0,"r":20.0,"color":Color8(80,200,130),"score":60},"kamikaze":{"hp":2,"speed":260.0,"r":16.0,"color":Color8(255,140,40),"score":45},"shielder":{"hp":5,"speed":90.0,"r":22.0,"color":Color8(80,220,255),"score":85},"splitter":{"hp":4,"speed":110.0,"r":24.0,"color":Color8(255,150,220),"score":70},"boss":{"hp":85,"speed":75.0,"r":60.0,"color":Color8(255,85,120),"score":800}}
+const ENEMY_TYPES :={"scout":{"hp":4,"speed":145.0,"r":18.0,"color":Color8(255,65,110),"score":30},"interceptor":{"hp":5,"speed":225.0,"r":17.0,"color":Color8(255,215,60),"score":50},"gunship":{"hp":18,"speed":88.0,"r":30.0,"color":Color8(120,160,255),"score":140},"swarmer":{"hp":3,"speed":195.0,"r":14.0,"color":Color8(180,80,255),"score":25},"sniper":{"hp":7,"speed":65.0,"r":20.0,"color":Color8(80,200,130),"score":80},"kamikaze":{"hp":4,"speed":275.0,"r":16.0,"color":Color8(255,140,40),"score":55},"shielder":{"hp":11,"speed":92.0,"r":22.0,"color":Color8(80,220,255),"score":110},"splitter":{"hp":9,"speed":115.0,"r":24.0,"color":Color8(255,150,220),"score":90},"boss":{"hp":165,"speed":82.0,"r":62.0,"color":Color8(255,85,120),"score":1200}}
 const FORMATIONS := {
  "v_shape":{"offsets":[Vector2(0,0),Vector2(-50,40),Vector2(50,40),Vector2(-100,80),Vector2(100,80),Vector2(-150,120),Vector2(150,120)]},
  "line_h":{"offsets":[Vector2(0,0),Vector2(-70,0),Vector2(70,0),Vector2(-140,0),Vector2(140,0),Vector2(-210,0),Vector2(210,0),Vector2(-280,0),Vector2(280,0)]},
@@ -214,6 +216,16 @@ var city_blocks: Array[Dictionary] = []
 var nova_charge := 0.0
 var nova_blast := 0.0
 var nova_button: Button
+var endless_mode := false
+var endless_wave := 1
+var endless_best_wave := 1
+var endless_high_score := 0
+var bosses_defeated_count := 0
+var daily_streak := 0
+var daily_last_claim := ""
+var daily_mission_date := ""
+var daily_mission_progress := {"kills_60": 0, "boss_1": 0, "powerups_10": 0, "combo_8": 0}
+var daily_mission_claimed := {}
 var graze_lock := 0.0
 var suppress_nova_gain := false
 var weapon_rank := 1
@@ -1012,7 +1024,7 @@ func _draw_boss_hp_bar() -> void:
   var marker_x: float = bar_x+bar_width*marker
   draw_line(Vector2(marker_x,bar_y-4.0),Vector2(marker_x,bar_y+bar_height+4.0),Color.WHITE,2.0)
  var font: Font = hud_font if hud_font != null else ThemeDB.fallback_font
- var phase_label := _loc("فرمانده • فاز %s/۳" % _fa_number(boss.boss_phase),"DREADNOUGHT • PHASE %d/3" % boss.boss_phase)
+ var phase_label := _loc("فرمانده • فاز %s/۳" % _fa_number(boss.boss_phase),"%s • PHASE %d/3" % [V2_SYSTEMS.get_boss_name(endless_wave if endless_mode else stage, language), boss.boss_phase])
  draw_string(font,Vector2(bar_x,bar_y-9.0),phase_label,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color(1.0,0.72,0.8))
  if boss.boss_telegraph > 0.0:
   var warning := _loc("حملهٔ سنگین در راه است","HEAVY ATTACK INCOMING")
@@ -3080,183 +3092,12 @@ func _draw_game() -> void:
  _draw_incoming()
 
 func _draw_player() -> void:
- var cfg:=_ship()
- var r:=float(cfg.size)
- var primary:Color=cfg.primary
- var secondary:Color=cfg.secondary
- var t:=Time.get_ticks_msec()/1000.0
- var thrust:=clampf(velocity.length()/480.0,0.25,1.0)
- var flicker:=1.0+0.22*sin(t*26.0)
- draw_set_transform(player+screen_shake_offset+Vector2(18,24),aim_angle+PI/2,Vector2.ONE)
- # Ground shadow, matching the original's elevated aircraft presentation.
- draw_colored_polygon(PackedVector2Array([Vector2(0,-r*1.25),Vector2(r*0.8,r*0.55),Vector2(0,r*0.75),Vector2(-r*0.8,r*0.55)]),Color(0.01,0.02,0.06,0.38))
- draw_set_transform(player+screen_shake_offset,aim_angle+PI/2+bank*0.14,Vector2.ONE)
- # Twin/triple afterburners with animated inner hot core.
- var engines: Array[float]=[-r*0.28,r*0.28]
- if cfg.id=="titan":engines=[-r*0.38,0.0,r*0.38]
- for side in engines:
-  var flame_len:=r*(1.35 if dash_time>0 else 1.05)*flicker*thrust
-  draw_circle(Vector2(-r*0.78,side),r*0.22,Color(1.0,0.55,0.18,0.28*thrust))
-  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.7,side-r*0.2),Vector2(-r*0.7-flame_len,side),Vector2(-r*0.7,side+r*0.2)]),Color(1.0,0.42,0.12,0.9))
-  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.72,side-r*0.12),Vector2(-r*0.72-flame_len*0.72,side),Vector2(-r*0.72,side+r*0.12)]),primary)
-  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.74,side-r*0.05),Vector2(-r*0.74-flame_len*0.4,side),Vector2(-r*0.74,side+r*0.05)]),Color(1,0.97,0.9))
- # Main airframe silhouette and swept wings.
- var hull:=PackedVector2Array([Vector2(0,-r*1.35),Vector2(r*0.24,-r*0.48),Vector2(r*1.05,r*0.22),Vector2(r*0.86,r*0.52),Vector2(r*0.30,r*0.35),Vector2(0,r*0.78),Vector2(-r*0.30,r*0.35),Vector2(-r*0.86,r*0.52),Vector2(-r*1.05,r*0.22),Vector2(-r*0.24,-r*0.48)])
- draw_colored_polygon(hull,secondary)
- var sheen:=PackedVector2Array([Vector2(-r*0.05,-r*1.05),Vector2(r*0.16,-r*0.35),Vector2(r*0.05,r*0.05),Vector2(-r*0.1,-r*0.2)])
- draw_colored_polygon(sheen,Color(primary.r,primary.g,primary.b,0.55))
- var hull_outline:=hull.duplicate()
- hull_outline.append(hull_outline[0])
- draw_polyline(hull_outline,primary,2.2,true)
- if absf(bank)>0.28:
-  var vapor := Color(0.85,0.93,1.0,0.18+absf(bank)*0.12)
-  draw_line(Vector2(r*0.9,r*0.3),Vector2(r*1.35,r*0.55),vapor,2.0)
-  draw_line(Vector2(-r*0.9,r*0.3),Vector2(-r*1.35,r*0.55),vapor,2.0)
- # Distinct hull details by ship class.
- match cfg.id:
-  "viper":
-   draw_colored_polygon(PackedVector2Array([Vector2(-r*0.2,-r*0.42),Vector2(-r*0.13,r*0.48),Vector2(0,r*0.65),Vector2(r*0.13,r*0.48),Vector2(r*0.2,-r*0.42)]),primary)
-   for side in [-1.0,1.0]:
-    draw_line(Vector2(side*r*0.62,r*0.25),Vector2(side*r*0.35,r*0.02),Color(0.65,0.95,1),2)
-  "interceptor":
-   draw_colored_polygon(PackedVector2Array([Vector2(0,-r*1.12),Vector2(r*0.14,r*0.45),Vector2(0,r*0.63),Vector2(-r*0.14,r*0.45)]),primary)
-   draw_line(Vector2(-r*0.8,r*0.38),Vector2(-r*0.25,r*0.1),Color.WHITE,2)
-   draw_line(Vector2(r*0.8,r*0.38),Vector2(r*0.25,r*0.1),Color.WHITE,2)
-  "valkyrie":
-   for side in [-1.0,1.0]:
-    draw_circle(Vector2(side*r*0.78,r*0.28),r*0.16,secondary)
-    draw_arc(Vector2(side*r*0.78,r*0.28),r*0.16,0,TAU,20,primary,2)
-   draw_line(Vector2(0,-r*0.55),Vector2(0,r*0.48),Color(0.7,1,0.8),2)
-  "phantom":
-   draw_line(Vector2(0,-r*0.95),Vector2(0,r*0.62),Color(0.75,0.85,1),3)
-   draw_line(Vector2(-r*0.7,r*0.32),Vector2(r*0.7,r*0.32),primary,2)
-  "titan":
-   for side in [-1.0,0.0,1.0]:
-    draw_circle(Vector2(side*r*0.42,-r*0.15),r*0.13,Color(0.2,0.05,0.12))
-    draw_circle(Vector2(side*r*0.42,-r*0.15),r*0.08,primary)
- # Canopy, nose emitter and navigation lights.
- draw_colored_polygon(PackedVector2Array([Vector2(0,-r*0.78),Vector2(r*0.17,-r*0.18),Vector2(0,r*0.05),Vector2(-r*0.17,-r*0.18)]),Color(0.72,0.98,1))
- draw_line(Vector2(0,-r*0.72),Vector2(0,-r*0.25),Color.WHITE,1)
- var blink:=1.0 if int(t*1000)%700<180 else 0.35
- draw_circle(Vector2(-r*0.35,-r*1.05),maxf(2.0,r*0.10),Color(1.0,0.22,0.3,blink))
- draw_circle(Vector2(r*0.35,-r*1.05),maxf(2.0,r*0.10),Color(0.25,1.0,0.55,blink))
- if muzzle_flash_time>0.0:
-  var flash_strength:=clampf(muzzle_flash_time/0.07,0.0,1.0)
-  var flash_radius: float = r*0.22*float(cfg.damage)
-  draw_circle(Vector2(0,-r*1.38),flash_radius*1.8,Color(1.0,0.72,0.35,0.22*flash_strength))
-  draw_circle(Vector2(0,-r*1.38),flash_radius,Color(1.0,0.96,0.72,0.72*flash_strength))
- draw_set_transform(screen_shake_offset,0,Vector2.ONE)
- if shield:
-  var shield_r:=r*1.65+2.5*sin(t*9.0)
-  draw_arc(player,shield_r,0,TAU,48,CYAN,2)
-  draw_arc(player,shield_r+4,0,TAU,48,Color(0.14,0.51,0.71,0.6),1)
- if invulnerable>0 and int(invulnerable*12)%2==0:draw_arc(player,r+7,0,TAU,32,Color(1,1,1,0.65),2)
- if overdrive_time>0:
-  draw_arc(player,r+11,0,TAU,40,Color(primary,0.45+0.2*sin(t*8)),2)
- if dash_time>0:draw_line(player,player-dash_direction*45,Color(primary,0.6),r*0.7)
+	SHIP_RENDERER.draw_player_ship(self, _ship(), player, screen_shake_offset, aim_angle, bank, velocity, dash_time, dash_direction, muzzle_flash_time, shield, invulnerable, overdrive_time, CYAN)
 
 func _draw_enemy(enemy: Dictionary) -> void:
- var spec:Dictionary=ENEMY_TYPES[enemy.kind]
- var col:Color=Color.WHITE if enemy.flash>0 else spec.color
- if enemy.kind=="boss" and enemy.boss_dying:
-  col=Color(1.0,0.35,0.42,0.35+0.65*absf(sin(enemy.boss_death_timer*18.0)))
- var r:float=enemy.r
- var t:=Time.get_ticks_msec()/1000.0
- var hp_frac:=clampf(enemy.hp/float(maxi(1,enemy.max_hp)),0.0,1.0)
- var critical: bool = enemy.kind=="boss" and hp_frac<0.5
- if critical and enemy.flash<=0:col=Color(1.0,0.22,0.30)
- var hull_angle:float=enemy.aim
- if enemy.kind=="gunship":hull_angle=enemy.get("hull_angle",PI/2)
- draw_set_transform(enemy.pos+screen_shake_offset+Vector2(15,20),hull_angle+PI/2,Vector2.ONE)
- draw_colored_polygon(PackedVector2Array([Vector2(0,-r),Vector2(r*0.65,r*0.45),Vector2(0,r*0.65),Vector2(-r*0.65,r*0.45)]),Color(0.01,0.02,0.07,0.42))
- draw_set_transform(enemy.pos+screen_shake_offset,hull_angle+PI/2,Vector2.ONE)
- var flame_len:=r*(0.65+0.22*sin(t*18.0+enemy.uid))
- if enemy.kind=="interceptor":
-  for side in [-1.0,1.0]:
-   draw_colored_polygon(PackedVector2Array([Vector2(-r*0.62,side*r*0.22-r*0.10),Vector2(-r*0.62-flame_len*1.45,side*r*0.22),Vector2(-r*0.62,side*r*0.22+r*0.10)]),col)
- elif enemy.kind=="boss":
-  for side in [-1.0,1.0]:
-   draw_colored_polygon(PackedVector2Array([Vector2(-r*0.82,side*r*0.86-r*0.14),Vector2(-r*0.82-flame_len*1.15,side*r*0.86),Vector2(-r*0.82,side*r*0.86+r*0.14)]),col)
- else:
-  draw_colored_polygon(PackedVector2Array([Vector2(-r*0.72,-r*0.18),Vector2(-r*0.72-flame_len,0),Vector2(-r*0.72,r*0.18)]),col)
- if enemy.kind=="scout":
-  var shape:=PackedVector2Array([Vector2(0,-r),Vector2(r*0.82,-r*0.15),Vector2(r*0.65,r*0.68),Vector2(0,r*0.42),Vector2(-r*0.65,r*0.68),Vector2(-r*0.82,-r*0.15)])
-  draw_colored_polygon(shape,Color(0.22,0.07,0.16))
-  shape.append(shape[0]);draw_polyline(shape,col,2.5,true)
-  draw_circle(Vector2(r*0.24,0),r*0.20,Color(1.0,0.82+0.15*sin(t*11+enemy.uid),0.88))
- elif enemy.kind=="interceptor":
-  var shape2:=PackedVector2Array([Vector2(0,-r*1.25),Vector2(r*0.3,-r*0.15),Vector2(r*1.0,r*0.55),Vector2(r*0.5,r*0.35),Vector2(0,r*0.78),Vector2(-r*0.5,r*0.35),Vector2(-r*1.0,r*0.55),Vector2(-r*0.3,-r*0.15)])
-  draw_colored_polygon(shape2,Color(0.22,0.16,0.05));shape2.append(shape2[0]);draw_polyline(shape2,col,2.5,true)
-  draw_circle(Vector2(0,-r*0.18),r*0.17,Color(1.0,0.9,0.65))
- elif enemy.kind=="gunship":
-  var shape3:=PackedVector2Array([Vector2(0,-r),Vector2(r*0.45,-r*0.4),Vector2(r*1.2,r*0.3),Vector2(r*0.8,r*0.8),Vector2(-r*0.8,r*0.8),Vector2(-r*1.2,r*0.3),Vector2(-r*0.45,-r*0.4)])
-  draw_colored_polygon(shape3,Color(0.12,0.16,0.32));shape3.append(shape3[0]);draw_polyline(shape3,col,3,true)
-  for side in [-1.0,1.0]:
-   var mount:=Vector2(r*0.10,side*r*0.58)
-   draw_circle(mount,r*0.22,Color(0.11,0.06,0.18))
-   draw_arc(mount,r*0.22,0,TAU,24,col,2)
-   var track:Vector2=(player-enemy.pos).normalized()
-   draw_line(mount,mount+track*r*0.52,Color.WHITE,3)
- elif enemy.kind=="swarmer":
-  var swarmer_shape:=PackedVector2Array([Vector2(0,-r*1.2),Vector2(r*0.8,r*0.5),Vector2(0,r*0.2),Vector2(-r*0.8,r*0.5)])
-  draw_colored_polygon(swarmer_shape,Color(0.15,0.05,0.25))
-  swarmer_shape.append(swarmer_shape[0])
-  draw_polyline(swarmer_shape,col,2.5,true)
-  draw_circle(Vector2(0,-r*0.2),r*0.18,Color.WHITE)
- elif enemy.kind=="sniper":
-  var sniper_shape:=PackedVector2Array([Vector2(0,-r*1.3),Vector2(r*0.9,0),Vector2(0,r*1.1),Vector2(-r*0.9,0)])
-  draw_colored_polygon(sniper_shape,Color(0.05,0.15,0.1))
-  sniper_shape.append(sniper_shape[0])
-  draw_polyline(sniper_shape,col,2.5,true)
-  draw_line(Vector2(0,-r*1.8),Vector2(0,r*0.3),col,1.5)
-  draw_arc(Vector2(0,r*0.3),r*0.25,0,TAU,16,col,1.5)
- elif enemy.kind=="kamikaze":
-  var kamikaze_shape:=PackedVector2Array([Vector2(0,-r*1.2),Vector2(r*0.7,r*0.6),Vector2(0,r*0.3),Vector2(-r*0.7,r*0.6)])
-  draw_colored_polygon(kamikaze_shape,Color(0.25,0.08,0.02))
-  kamikaze_shape.append(kamikaze_shape[0])
-  draw_polyline(kamikaze_shape,col,2.5,true)
-  draw_circle(Vector2(0,r*0.6),r*0.22,Color(1,0.4,0.1))
- elif enemy.kind=="shielder":
-  draw_circle(Vector2.ZERO,r,Color(0.05,0.15,0.2))
-  draw_arc(Vector2.ZERO,r,0,TAU,24,col,3.0)
-  var shield_fraction: float = clampf(float(enemy.get("shield_hp",0.0))/3.0,0.0,1.0)
-  if shield_fraction > 0.0:
-   draw_arc(Vector2.ZERO,r+6.0,0,TAU*shield_fraction,28,Color(0.3,0.85,1.0,0.75),2.5)
- elif enemy.kind=="splitter":
-  var hexagon:=PackedVector2Array()
-  for i in range(6):
-   hexagon.append(Vector2(cos(float(i)*TAU/6.0),sin(float(i)*TAU/6.0))*r)
-  draw_colored_polygon(hexagon,Color(0.2,0.05,0.15))
-  hexagon.append(hexagon[0])
-  draw_polyline(hexagon,col,2.5,true)
-  draw_circle(Vector2.ZERO,r*0.35,Color(1,0.7,0.9))
- elif enemy.kind=="boss":
-  var shape4:=PackedVector2Array([Vector2(0,-r*1.5),Vector2(r*0.45,-r*0.45),Vector2(r*1.25,r*0.6),Vector2(r*0.7,r*0.9),Vector2(0,r*0.5),Vector2(-r*0.7,r*0.9),Vector2(-r*1.25,r*0.6),Vector2(-r*0.45,-r*0.45)])
-  draw_colored_polygon(shape4,Color(0.18,0.06,0.16));shape4.append(shape4[0]);draw_polyline(shape4,col,4,true)
-  var rot: float = enemy.rot*(1.8 if critical else 1.0)
-  var core:=PackedVector2Array()
-  for i in range(6):core.append(Vector2(cos(rot+i*TAU/6),sin(rot+i*TAU/6))*r*0.38)
-  core.append(core[0]);draw_polyline(core,Color(1.0,0.43,0.43) if critical else Color(1.0,0.76,0.92),2.5,true)
-  draw_circle(Vector2.ZERO,r*0.13,Color.WHITE)
-  var track2:Vector2=(player-enemy.pos).normalized()
-  for side in [-1.0,1.0]:
-   var mount2:=Vector2(r*0.08,side*r*0.56)
-   draw_arc(mount2,r*0.14,0,TAU,20,col,2)
-   draw_line(mount2,mount2+track2*r*0.36,Color.WHITE,3)
- draw_set_transform(screen_shake_offset,0,Vector2.ONE)
- # Boss health ring, gunship health bar only after damage.
- if enemy.kind=="boss":
-  draw_arc(enemy.pos,r+18,-PI/2,-PI/2+TAU*maxf(0.03,hp_frac),64,col,4)
-  if enemy.boss_telegraph > 0.0:
-   var pulse := 1.0 + sin(world_time * 40.0) * 0.3
-   draw_arc(enemy.pos,r*1.5*pulse,0,TAU,32,Color(1,0.15,0.15,0.8),3)
-  if enemy.boss_invuln > 0.0:
-   draw_arc(enemy.pos,r*1.7,0,TAU,32,Color(1,1,1,0.5),2)
- elif enemy.kind=="gunship" and enemy.hp<enemy.max_hp:
-  var bw:=r*1.6
-  draw_rect(Rect2(enemy.pos.x-bw/2,enemy.pos.y-r-12,bw,4),Color(0.16,0.08,0.22))
-  draw_rect(Rect2(enemy.pos.x-bw/2,enemy.pos.y-r-12,bw*hp_frac,4),col)
- draw_set_transform(screen_shake_offset,0,Vector2.ONE)
+	var spec: Dictionary = ENEMY_TYPES[enemy.kind]
+	var boss_col := V2_SYSTEMS.get_boss_color(endless_wave if endless_mode else stage)
+	SHIP_RENDERER.draw_enemy_ship(self, enemy, spec, player, screen_shake_offset, world_time, boss_col)
 func _draw_hud(size: Vector2) -> void:
  var scale_ui:=clampf(minf(size.x/540.0,size.y/960.0),0.82,1.35)
  var left:=18.0*scale_ui
