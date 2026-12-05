@@ -96,8 +96,8 @@ func _compose_music(boss_mode: bool) -> AudioStreamWAV:
 	bytes.resize(count * 2)
 	for i in range(count):
 		var step := mini(total_steps - 1, int(i / float(beat)))
-		var note := arp[step % arp.size()]
-		var bnote := bass[step % bass.size()]
+		var note: float = float(arp[step % arp.size()])
+		var bnote: float = float(bass[step % bass.size()])
 		var local := i % beat
 		var frac := float(local) / float(maxi(1, beat))
 		var env := 1.0 - frac * 0.45
