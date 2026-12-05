@@ -380,7 +380,4 @@ static func draw_enemy_ship(canvas: Node2D, enemy: Dictionary, spec: Dictionary,
 	elif float(enemy.hp) < float(enemy.max_hp):
 		var bw := r * 1.55
 		canvas.draw_rect(Rect2(enemy.pos.x - bw * 0.5, enemy.pos.y - r - 11.0, bw, 4.0), Color(0.14, 0.08, 0.20))
-		canvas.draw_rect(Rect2(enemy.pos.x - bw * 0.5, enemy.pos.y - r - 11.0, bw * hp_frac, 4.0), col):
-	var closed := poly.duplicate()
-	closed.append(closed[0])
-	canvas.draw_polyline(closed, col, width, true)
+		canvas.draw_rect(Rect2(enemy.pos.x - bw * 0.5, enemy.pos.y - r - 11.0, bw * hp_frac, 4.0), col)
