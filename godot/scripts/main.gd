@@ -493,10 +493,28 @@ func _load_save() -> void:
  total_playtime = maxf(0.0,float(data.get("total_playtime",0.0)))
  total_runs = maxi(0,int(data.get("total_runs",0)))
  bosses_defeated = data.get("bosses_defeated",false) == true
+	bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 1 if bosses_defeated else 0)))
+	endless_best_wave = maxi(1, int(data.get("endless_best_wave", 1)))
+	endless_high_score = maxi(0, int(data.get("endless_high_score", 0)))
+	daily_streak = clampi(int(data.get("daily_streak", 0)), 0, 7)
+	daily_last_claim = str(data.get("daily_last_claim", ""))
+	daily_mission_date = str(data.get("daily_mission_date", ""))
+	if daily_mission_date != V2_SYSTEMS.today_key():
+		daily_mission_date = V2_SYSTEMS.today_key()
+		daily_mission_progress = {"kills_60": 0, "boss_1": 0, "powerups_10": 0, "combo_8": 0}
+		daily_mission_claimed = {}
+	else:
+		var saved_prog: Variant = data.get("daily_mission_progress", {})
+		if saved_prog is Dictionary:
+			for k in daily_mission_progress.keys():
+				daily_mission_progress[k] = maxi(0, int(saved_prog.get(k, 0)))
+		var saved_claimed: Variant = data.get("daily_mission_claimed", {})
+		if saved_claimed is Dictionary:
+			daily_mission_claimed = saved_claimed.duplicate(true)
 
 func _save() -> void:
  _sync_audio()
- var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"upgrades":upgrades,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated,"best_per_stage":best_per_stage}
+ var data := {"hi":high_score,"best_stage":best_stage,"language":language,"max_unlocked_stage":max_unlocked_stage,"selected_stage":selected_stage,"campaign_complete":campaign_complete,"campaign_version":2,"target_fps":target_fps,"steer_sensitivity":steer_sensitivity,"credits":credits,"upgrades":upgrades,"unlocked_ships":unlocked_ships,"selected_ship":selected_ship,"muted":muted,"sfx_volume":sfx_volume,"music_volume":music_volume,"difficulty":difficulty,"tutorial_done":tutorial_done,"achievements":achievements,"total_kills":total_kills,"total_runs":total_runs,"total_playtime":total_playtime,"total_powerups":total_powerups,"perfect_stages":perfect_stages,"bosses_defeated":bosses_defeated,"bosses_defeated_count":bosses_defeated_count,"endless_best_wave":endless_best_wave,"endless_high_score":endless_high_score,"daily_streak":daily_streak,"daily_last_claim":daily_last_claim,"daily_mission_date":daily_mission_date,"daily_mission_progress":daily_mission_progress,"daily_mission_claimed":daily_mission_claimed,"best_per_stage":best_per_stage}
  # Atomic-style temp save, mirroring the Python game's write-then-replace persistence.
  var temp_path:=SAVE_PATH+".tmp"
  var file:=FileAccess.open(temp_path,FileAccess.WRITE)
@@ -625,7 +643,9 @@ func _announce(title: String, subtitle: String) -> void:
  banner_time = 2.1
 
 func _spawn_subwave() -> void:
- var hp_scale: float = (1.0 + (stage-1)*0.14) * DIFFICULTIES[difficulty].hp
+ var active_stage := endless_wave if endless_mode else stage
+	var mod := V2_SYSTEMS.get_stage_modifier(active_stage)
+	var hp_scale: float = float(mod.hp_mult) * DIFFICULTIES[difficulty].hp
  var w: float = viewport_size.x
  var h: float = viewport_size.y
  var mission_pool: Array = _mission_enemies(stage)
@@ -633,7 +653,8 @@ func _spawn_subwave() -> void:
  var secondary_kind: String = str(mission_pool[1]) if mission_pool.size() > 1 else "interceptor"
  if subwave == 1:
   var count := mini(7,3+floori(float(stage)/2.0))
-  _spawn_formation("v_shape",primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
+  var formations := ["v_shape", "arc", "line_h"]
+	_spawn_formation(str(formations[active_stage % 3]),primary_kind,count,Vector2(w*0.5,-50.0),1,hp_scale)
  elif subwave == 2:
   var per_side := mini(5,2+floori(float(stage)/3.0))
   _spawn_formation("pincer",secondary_kind,per_side,Vector2(-60.0,h*0.18),1,hp_scale,"formation_leader_inward")
@@ -648,7 +669,9 @@ func _spawn_subwave() -> void:
   var escorts := mini(4,1+floori(float(stage)/4.0))
   _spawn_formation("arc","interceptor",escorts,Vector2(w*0.5,-180.0),1,hp_scale)
  else:
-  _create_enemy("boss",Vector2(w*0.5,-90.0),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
+  _create_enemy("boss",Vector2(w*0.5,-90.0),"boss_cruiser",Vector2(w*0.5,h*0.22),1,h*0.22,0,(1.0+(active_stage-1)*0.22)*DIFFICULTIES[difficulty].hp,1.3)
+	_popup(Vector2(w * 0.5, h * 0.35), "⚠ " + V2_SYSTEMS.get_boss_name(active_stage, language), Color8(255, 90, 110))
+	if sound_bank != null: sound_bank.play_sfx("boss_warning"); sound_bank.start_boss_music()
   for side in [-1,1]:
    _create_enemy("interceptor",Vector2(w*0.5+side*160.0,-50.0),"formation_hover",Vector2(w*0.5+side*170.0,h*0.26),1,h*0.26,side,hp_scale,2.0)
  wave_spawned = true
@@ -853,6 +876,9 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  if sound_bank!=null:sound_bank.play_sfx("big_explode" if enemy.kind in ["gunship","boss"] else "explode")
  if enemy.kind == "boss":
   bosses_defeated = true
+	bosses_defeated_count += 1
+	daily_mission_progress["boss_1"] = int(daily_mission_progress.get("boss_1", 0)) + 1
+	if sound_bank != null: sound_bank.start_music()
  var color: Color = ENEMY_TYPES[enemy.kind].color
  var big: bool = enemy.kind in ["gunship","boss"]
  _burst(enemy.pos,color,48 if big else 22,400,0.72,4.2)
@@ -862,6 +888,8 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  _impact(Vector2.DOWN,18.0 if heavy_impact else 6.0,0.08 if heavy_impact else 0.03)
  combo = mini(12,combo+1) if combo_time>0 else 1
  combo_time = 2.4
+	daily_mission_progress["kills_60"] = int(daily_mission_progress.get("kills_60", 0)) + 1
+	daily_mission_progress["combo_8"] = maxi(int(daily_mission_progress.get("combo_8", 0)), combo)
  var points := int(enemy.score*combo*DIFFICULTIES[difficulty].reward)
  score += points
  _gain_credits(maxi(2,floori(float(points)/25.0)))
@@ -1830,6 +1858,7 @@ func _refresh_ui(force: bool=false) -> void:
  _set_ui_direction()
  match state:
   "menu":_build_menu_ui()
+  "daily":_build_daily_ui()
   "stages":_build_stages_ui()
   "hangar":_build_hangar_ui()
   "upgrades":_build_upgrades_ui()
@@ -2000,11 +2029,16 @@ func _build_menu_ui() -> void:
  content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  content.add_theme_constant_override("separation", 10)
  inner.add_child(content)
+ var rank_info := V2_SYSTEMS.get_pilot_rank(total_kills, best_stage, bosses_defeated_count)
+_ui_label(content, _loc("خلبان: %s (سطح %s) • اعتبار: %s" % [rank_info.fa, _fa_number(rank_info.level), _fa_number(credits)], "RANK: %s (LV.%d) • CREDITS: %d" % [rank_info.en, rank_info.level, credits]), 14, GOLD, true)
  _ui_label(content, "پرواز", 36, CYAN, true)
  _ui_label(content, _loc("نبرد هوایی واقعی  •  %s مأموریت" % _fa_number(CAMPAIGN_STAGE_COUNT), "REAL SKY COMBAT  •  %d MISSIONS" % CAMPAIGN_STAGE_COUNT), 16, Color("#B7C9DE"), true)
  _ui_label(content, _loc("جنگنده: ", "FIGHTER: ") + str(_ship().name) + "  •  " + _mission_name(selected_stage), 16, _ship().primary, true)
  _ui_button(content, _loc("ادامهٔ پرواز", "CONTINUE"), GREEN, 74, Callable(self, "_ui_start_stage").bind(selected_stage))
- _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages"))
+ _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages")
+_ui_button(content, _loc("حالت بی‌نهایت • رکورد موج %s" % _fa_number(endless_best_wave), "ENDLESS MODE • BEST WAVE %d" % endless_best_wave), PINK, 62, Callable(self, "_ui_start_endless"))
+var daily_unclaimed := daily_last_claim != V2_SYSTEMS.today_key()
+_ui_button(content, _loc("جوایز و مأموریت روزانه" + (" ★" if daily_unclaimed else ""), "DAILY REWARDS & MISSIONS" + (" ★" if daily_unclaimed else "")), GOLD if daily_unclaimed else Color("#66D9E8"), 60, Callable(self, "_ui_open_daily")))
  _ui_button(content, _loc("آشیانهٔ هواپیماها", "AIRCRAFT HANGAR"), GOLD, 66, Callable(self, "_ui_open_hangar"))
  _ui_button(content, _loc("فروشگاه ارتقا", "UPGRADE SHOP"), PURPLE, 66, Callable(self, "_ui_open_upgrades"))
  var row := HBoxContainer.new()
@@ -2045,6 +2079,7 @@ func _ui_open_achievements() -> void:
  _refresh_ui(true)
 
 func _ui_start_stage(number: int) -> void:
+ endless_mode = false
  if number<=max_unlocked_stage and number<=CAMPAIGN_STAGE_COUNT:
   selected_stage=number
   _start_run(number)
@@ -3299,3 +3334,60 @@ func _spawn_sparks(pos: Vector2, color: Color, direction: Vector2, count: int = 
   })
  if particles.size()>220:
   particles=particles.slice(particles.size()-220)
+func _ui_start_endless() -> void:
+  _ui_start_stage(6)
+  endless_mode = true
+  endless_wave = 1
+
+func _ui_open_daily() -> void:
+  if sound_bank != null:
+    sound_bank.play_sfx("menu_select")
+  state = "daily"
+  _refresh_ui(true)
+
+func _build_daily_ui() -> void:
+  var content := _ui_screen(_loc("جوایز و مأموریت‌های روزانه", "DAILY REWARDS & MISSIONS"), _loc("هر روز سر بزن و با تکمیل مأموریت‌ها اعتبار بگیر.", "Log in daily and complete missions for bonus credits."))
+  var today := V2_SYSTEMS.today_key()
+  var can_claim := daily_last_claim != today
+  var next_day := (daily_streak % 7) + 1
+  var reward_amt := int(V2_SYSTEMS.DAILY_REWARDS[next_day - 1])
+  var login_card := _ui_card(content, GOLD)
+  _ui_label(login_card, _loc("جایزه ورود روز %s: +%s اعتبار" % [_fa_number(next_day), _fa_number(reward_amt)], "DAY %d LOGIN BONUS: +%d CREDITS" % [next_day, reward_amt]), 18, GOLD, true)
+  _ui_button(login_card, _loc("دریافت جایزه امروز" if can_claim else "امروز دریافت شد ✓", "CLAIM TODAY'S REWARD" if can_claim else "CLAIMED TODAY ✓"), GREEN if can_claim else Color("#5C6B7A"), 56, Callable(self, "_claim_daily_reward"), not can_claim)
+  for m in V2_SYSTEMS.DAILY_MISSION_POOL:
+    var mid := str(m.id)
+    var prog := mini(int(m.target), int(daily_mission_progress.get(mid, 0)))
+    var claimed := daily_mission_claimed.get(mid, false) == true
+    var ready := (prog >= int(m.target)) and not claimed
+    var card := _ui_card(content, CYAN if ready else Color("#3A4D6B"))
+    var title := str(m.fa if language == "fa" else m.en)
+    _ui_label(card, "%s (%d/%d) • +%d" % [title, prog, int(m.target), int(m.reward)], 16, Color.WHITE, true)
+    _ui_button(card, _loc("دریافت" if ready else ("تکمیل شد ✓" if claimed else "در حال انجام"), "CLAIM" if ready else ("DONE ✓" if claimed else "IN PROGRESS")), GREEN if ready else Color("#4C5B70"), 48, Callable(self, "_claim_daily_mission").bind(mid), not ready)
+
+func _claim_daily_reward() -> void:
+  var today := V2_SYSTEMS.today_key()
+  if daily_last_claim == today:
+    return
+  daily_last_claim = today
+  daily_streak = (daily_streak % 7) + 1
+  var reward_amt := int(V2_SYSTEMS.DAILY_REWARDS[daily_streak - 1])
+  credits += reward_amt
+  if sound_bank != null:
+    sound_bank.play_sfx("reward")
+  _save()
+  _refresh_ui(true)
+
+func _claim_daily_mission(mission_id: String) -> void:
+  if daily_mission_claimed.get(mission_id, false) == true:
+    return
+  for m in V2_SYSTEMS.DAILY_MISSION_POOL:
+    if str(m.id) == mission_id:
+      var prog := int(daily_mission_progress.get(mission_id, 0))
+      if prog >= int(m.target):
+        daily_mission_claimed[mission_id] = true
+        credits += int(m.reward)
+        if sound_bank != null:
+          sound_bank.play_sfx("reward")
+        _save()
+        _refresh_ui(true)
+      return
