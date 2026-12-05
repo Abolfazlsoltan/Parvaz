@@ -51,7 +51,7 @@ static func draw_player_ship(canvas: Node2D, cfg: Dictionary, player: Vector2, s
 	canvas.draw_set_transform(player + shake, aim_angle + PI / 2.0 + bank * 0.16, Vector2(bank_scale_x, 1.0))
 
 	# Engine nozzles & afterburners
-	var engines: Array[float] = [-r * 0.28, r * 0.28]
+	var engines: Array = [-r * 0.28, r * 0.28]
 	if id == "titan":
 		engines = [-r * 0.42, 0.0, r * 0.42]
 	elif id == "phantom":
