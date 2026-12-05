@@ -876,9 +876,9 @@ func _kill_enemy(enemy: Dictionary,allow_drop: bool=true) -> void:
  if sound_bank!=null:sound_bank.play_sfx("big_explode" if enemy.kind in ["gunship","boss"] else "explode")
  if enemy.kind == "boss":
   bosses_defeated = true
- bosses_defeated_count += 1
- daily_mission_progress["boss_1"] = int(daily_mission_progress.get("boss_1", 0)) + 1
- if sound_bank != null: sound_bank.start_music()
+  bosses_defeated_count += 1
+  daily_mission_progress["boss_1"] = int(daily_mission_progress.get("boss_1", 0)) + 1
+  if sound_bank != null: sound_bank.start_music()
  var color: Color = ENEMY_TYPES[enemy.kind].color
  var big: bool = enemy.kind in ["gunship","boss"]
  _burst(enemy.pos,color,48 if big else 22,400,0.72,4.2)
@@ -2030,15 +2030,15 @@ func _build_menu_ui() -> void:
  content.add_theme_constant_override("separation", 10)
  inner.add_child(content)
  var rank_info := V2_SYSTEMS.get_pilot_rank(total_kills, best_stage, bosses_defeated_count)
-_ui_label(content, _loc("خلبان: %s (سطح %s) • اعتبار: %s" % [rank_info.fa, _fa_number(rank_info.level), _fa_number(credits)], "RANK: %s (LV.%d) • CREDITS: %d" % [rank_info.en, rank_info.level, credits]), 14, GOLD, true)
+ _ui_label(content, _loc("خلبان: %s (سطح %s) • اعتبار: %s" % [rank_info.fa, _fa_number(rank_info.level), _fa_number(credits)], "RANK: %s (LV.%d) • CREDITS: %d" % [rank_info.en, rank_info.level, credits]), 14, GOLD, true)
  _ui_label(content, "پرواز", 36, CYAN, true)
  _ui_label(content, _loc("نبرد هوایی واقعی  •  %s مأموریت" % _fa_number(CAMPAIGN_STAGE_COUNT), "REAL SKY COMBAT  •  %d MISSIONS" % CAMPAIGN_STAGE_COUNT), 16, Color("#B7C9DE"), true)
  _ui_label(content, _loc("جنگنده: ", "FIGHTER: ") + str(_ship().name) + "  •  " + _mission_name(selected_stage), 16, _ship().primary, true)
  _ui_button(content, _loc("ادامهٔ پرواز", "CONTINUE"), GREEN, 74, Callable(self, "_ui_start_stage").bind(selected_stage))
- _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages")
-_ui_button(content, _loc("حالت بی‌نهایت • رکورد موج %s" % _fa_number(endless_best_wave), "ENDLESS MODE • BEST WAVE %d" % endless_best_wave), PINK, 62, Callable(self, "_ui_start_endless"))
-var daily_unclaimed := daily_last_claim != V2_SYSTEMS.today_key()
-_ui_button(content, _loc("جوایز و مأموریت روزانه" + (" ★" if daily_unclaimed else ""), "DAILY REWARDS & MISSIONS" + (" ★" if daily_unclaimed else "")), GOLD if daily_unclaimed else Color("#66D9E8"), 60, Callable(self, "_ui_open_daily")))
+ _ui_button(content, _loc("انتخاب مرحله", "MISSION SELECT"), CYAN, 66, Callable(self, "_ui_open_stages"))
+ _ui_button(content, _loc("حالت بی‌نهایت • رکورد موج %s" % _fa_number(endless_best_wave), "ENDLESS MODE • BEST WAVE %d" % endless_best_wave), PINK, 62, Callable(self, "_ui_start_endless"))
+ var daily_unclaimed := daily_last_claim != V2_SYSTEMS.today_key()
+ _ui_button(content, _loc("جوایز و مأموریت روزانه" + (" ★" if daily_unclaimed else ""), "DAILY REWARDS & MISSIONS" + (" ★" if daily_unclaimed else "")), GOLD if daily_unclaimed else Color("#66D9E8"), 60, Callable(self, "_ui_open_daily"))
  _ui_button(content, _loc("آشیانهٔ هواپیماها", "AIRCRAFT HANGAR"), GOLD, 66, Callable(self, "_ui_open_hangar"))
  _ui_button(content, _loc("فروشگاه ارتقا", "UPGRADE SHOP"), PURPLE, 66, Callable(self, "_ui_open_upgrades"))
  var row := HBoxContainer.new()
