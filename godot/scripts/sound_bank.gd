@@ -86,8 +86,8 @@ func _build_bank() -> void:
 	sounds["boss_music"] = _compose_music(true)
 
 func _compose_music(boss_mode: bool) -> AudioStreamWAV:
-	var arp: Array[float] = [220.0, 261.63, 329.63, 392.0, 329.63, 261.63, 246.94, 329.63] if boss_mode else [196.0, 246.94, 293.66, 392.0, 220.0, 261.63, 329.63, 392.0]
-	var bass: Array[float] = [55.0, 55.0, 65.41, 65.41, 49.0, 49.0, 61.74, 55.0] if boss_mode else [49.0, 49.0, 55.0, 55.0, 65.41, 65.41, 61.74, 55.0]
+	var arp: Array = [220.0, 261.63, 329.63, 392.0, 329.63, 261.63, 246.94, 329.63] if boss_mode else [196.0, 246.94, 293.66, 392.0, 220.0, 261.63, 329.63, 392.0]
+	var bass: Array = [55.0, 55.0, 65.41, 65.41, 49.0, 49.0, 61.74, 55.0] if boss_mode else [49.0, 49.0, 55.0, 55.0, 65.41, 65.41, 61.74, 55.0]
 	var step_dur := 0.20 if boss_mode else 0.28
 	var beat := int(SAMPLE_RATE * step_dur)
 	var total_steps := arp.size() * 2
