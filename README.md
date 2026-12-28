@@ -58,6 +58,10 @@ A previous release-signing key was committed to the public repository history. T
 
 For a production release, generate a new keystore privately and store it as GitHub Actions secrets. Never commit the keystore, its Base64 form, passwords, or private signing material.
 
+## Performance profiling (debug builds)
+
+Debug builds report rolling five-second timings for the main gameplay hot paths in Godot's Output panel. See [the profiling guide](docs/performance-profiling.md) for the measured sections and workflow.
+
 ## Controls
 
 - Drag on the screen to control the aircraft.
