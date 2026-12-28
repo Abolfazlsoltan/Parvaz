@@ -13,6 +13,7 @@ const SAVE_PATH := "user://neon_v3_save.json"
 const CAMPAIGN_STAGE_COUNT := 12
 const STAGE_TILE_COUNT := 12
 const SOUND_BANK_SCRIPT = preload("res://scripts/sound_bank.gd")
+const PERFORMANCE_MONITOR_SCRIPT = preload("res://scripts/performance_monitor.gd")
 const SHIP_RENDERER = preload("res://scripts/ship_renderer.gd")
 const V2_SYSTEMS = preload("res://scripts/v2_systems.gd")
 const MISSIONS := [
@@ -236,9 +237,11 @@ var drone_fire_cd := 0.0
 var rank_missile_cd := 0.0
 var rank_flash := 0.0
 var hud_font: Font
+var performance_monitor: Variant
 
 func _ready() -> void:
  rng.randomize()
+ performance_monitor = PERFORMANCE_MONITOR_SCRIPT.new()
  sound_bank=SOUND_BANK_SCRIPT.new()
  add_child(sound_bank)
  viewport_size = get_viewport_rect().size
@@ -1181,7 +1184,21 @@ func _explode_bomb(bullet: Dictionary) -> void:
   else:
    _hurt_player()
 
+func _perf_begin() -> int:
+ if performance_monitor == null or not performance_monitor.enabled:
+  return -1
+ return Time.get_ticks_usec()
+
+
+func _perf_end(label: String, started_usec: int) -> void:
+ if started_usec < 0 or performance_monitor == null:
+  return
+ performance_monitor.record_sample(label, Time.get_ticks_usec() - started_usec)
+
+
 func _process(delta: float) -> void:
+ if performance_monitor != null:
+  performance_monitor.tick(delta)
  _refresh_ui()
  if is_instance_valid(dash_ui_button):
   dash_ui_button.text=_loc("شتاب\nآماده" if dash_cooldown<=0.01 else "شارژ\n%s" % _fa_decimal(dash_cooldown),"DASH\nREADY" if dash_cooldown<=0.01 else "RECHARGE\n%.1fs" % dash_cooldown)
@@ -1236,7 +1253,9 @@ func _process(delta: float) -> void:
   _save()
  var effective_dt:=dt*(0.5 if slow_time>0 else 1.0)
  world_time+=effective_dt
+ var stage_director_started := _perf_begin()
  _update_stage_director(effective_dt)
+ _perf_end("stage_director", stage_director_started)
  previous_player=player
  var movement:=drag_delta*steer_sensitivity
  drag_delta=Vector2.ZERO
@@ -1349,6 +1368,7 @@ func _process(delta: float) -> void:
   chunk.rot=float(chunk.rot)+float(chunk.spin)*dt
   chunk.life=float(chunk.life)-dt
  var living:=enemies.filter(func(enemy):return not enemy.dead and not (enemy.kind=="boss" and enemy.boss_dying))
+ var player_projectile_update_started := _perf_begin()
  for bullet in bullets:
   if bullet.homing and not living.is_empty():
    var nearest: Dictionary=living[0]
@@ -1362,6 +1382,8 @@ func _process(delta: float) -> void:
     bullet.dir=bullet.vel.normalized()
   bullet.pos+=bullet.vel*dt
   bullet.life-=dt
+ _perf_end("player_projectile_update", player_projectile_update_started)
+ var enemy_update_started := _perf_begin()
  for enemy in enemies:
   enemy.rot+=effective_dt*2.2
   enemy.flash=maxf(0.0,enemy.flash-dt)
@@ -1471,6 +1493,8 @@ func _process(delta: float) -> void:
      _:
       enemy.shoot_cd=rng.randf_range(2.3,3.6)
       _enemy_shoot(enemy,enemy.aim,190.0,5.0,4.0,"straight")
+ _perf_end("enemy_update", enemy_update_started)
+ var enemy_projectile_update_started := _perf_begin()
  for bullet in enemy_bullets:
   bullet.age = float(bullet.get("age",0.0)) + effective_dt
   var bullet_kind: String = str(bullet.get("kind","straight"))
@@ -1517,6 +1541,8 @@ func _process(delta: float) -> void:
      _burst(player,CYAN,28,380,0.6)
     else:
      _hurt_player()
+ _perf_end("enemy_projectile_update", enemy_projectile_update_started)
+ var player_bullet_collision_started := _perf_begin()
  for bullet in bullets:
   if bullet.life<=0.0:continue
   for enemy in enemies:
@@ -1554,6 +1580,8 @@ func _process(delta: float) -> void:
       _kill_enemy(enemy)
     elif sound_bank!=null:sound_bank.play_sfx("hit")
     if bullet.life<=0.0:break
+ _perf_end("player_bullet_collision", player_bullet_collision_started)
+ var player_collision_started := _perf_begin()
  for enemy in enemies:
   if enemy.dead or player.distance_to(enemy.pos)>enemy.r+15.0:continue
   if enemy.kind == "boss":
@@ -1580,6 +1608,7 @@ func _process(delta: float) -> void:
    else:
     _hurt_player()
     _kill_enemy(enemy,false)
+ _perf_end("player_collision", player_collision_started)
  for item in powerups:
   item.time-=dt
   item.pos+=item.vel*dt
@@ -1645,6 +1674,7 @@ func _process(delta: float) -> void:
   popup.pos.y-=38.0*dt
  for bullet in enemy_bullets:
   _try_graze(bullet)
+ var cleanup_started := _perf_begin()
  coins=coins.filter(func(item):return item.life>0 and item.pos.y<viewport_size.y+40)
  debris=debris.filter(func(item):return item.life>0)
  if debris.size()>80:debris=debris.slice(debris.size()-80)
@@ -1656,6 +1686,7 @@ func _process(delta: float) -> void:
  shockwaves=shockwaves.filter(func(item):return item.time>0)
  popups=popups.filter(func(item):return item.time>0)
  powerups=powerups.filter(func(item):return item.time>0 and item.pos.y<viewport_size.y+50)
+ _perf_end("entity_cleanup", cleanup_started)
  queue_redraw()
 
 func _check_ship_unlocks() -> void:
