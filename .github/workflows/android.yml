@@ -134,6 +134,17 @@ jobs:
             exit 1
           fi
 
+      - name: Run performance monitor smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path godot --script res://tests/performance_monitor_smoke.gd --verbose 2>&1 | tee "$RUNNER_TEMP/godot-performance-test.log"
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:|ERROR:' "$RUNNER_TEMP/godot-performance-test.log"; then
+            echo "Performance monitor smoke test reported an engine or script error."
+            exit 1
+          fi
+          grep -q "Performance monitor smoke test passed." "$RUNNER_TEMP/godot-performance-test.log"
+
       - name: Run headless game startup smoke test
         shell: bash
         run: |
